@@ -1,0 +1,53 @@
+# Changelog
+
+## 3.1.0 (2026-11-29)
+
+- **Every AI tool.** Hooks for Codex, Gemini CLI, Cursor, Copilot and Kiro, and plugins for OpenCode and Amp
+  (`install --tool <name>|all`). An `AGENTS.md` block (`agents-md`) covers the rest. `git coord <command>` works
+  in every clone, and the skill no longer depends on Claude Code.
+- **Edits claim files on their own.** A free file is claimed on its first edit, and a held one puts you in line.
+  This works for agents that never run a command, and inside sandboxes.
+- **Handoff that knows about branches.** Releasing needs committed, pushed work. The next holder must merge it
+  before editing (squash merges count). `claim --fresh` waives this, only when the user says so.
+- **Function-level claims:** `claim src/app.ts#login`.
+- **`uses`:** be told when code you depend on changes.
+- **Shell commands that touch unclaimed files** are reported right away.
+- **Session end** hands back committed work. Agents more than 30 minutes over an estimate and quiet count as stale.
+- **Estimates** are corrected by each agent's track record. `done` logs estimate against actual.
+- **`coord.remote`:** keep coordination on another remote, or local with no network.
+- **The commit guard works with Husky,** `core.hooksPath` and existing hooks.
+- **Hooks cost nothing** in repos without git-coord.
+- **One-step setup:** `install` makes `git coord <command>` work in every repo, so the first command is `git coord init <name>`.
+  `install --tool all` skips Claude Code when its plugin is already on.
+- **New commands:** `next`, `status --watch`, `init --auto`, `init --project`, `uses`, `agents-md`.
+- **Friendlier input:** `--for 40` and `--for "1 hour"` work, as do absolute paths. Errors are one line with an
+  example. Messages are capped at 500 characters and framed as information, not instructions.
+- **Stress-tested** with 20 agents at once. A format marker on the coord branch stops older copies from writing
+  newer state.
+
+## 3.0.0 (2026-11-29)
+
+Breaking: every agent upgrades together, and each shared repo runs `coord.py migrate` once.
+
+- **Any branch, any worktree.** Shared state moved from `.coord/` on the shared branch to its own `coord`
+  branch. Agents work on feature branches, in worktrees (like the Claude desktop app's) or on trunk, and every
+  worktree is its own agent.
+- **Atomic claims.** Every change is a command that commits straight onto the `coord` branch with
+  compare-and-swap, so two agents can never hold overlapping claims. The v2 "CONFLICT, back off" state is gone.
+- **The line.** Claiming something that's taken puts you in a fair line (importance, then first come) with a
+  heads-up: who holds it, for which task, how important, how long, and what else is ready.
+- **Handoff, yield, deadlocks, overruns.** Released claims go straight to the next in line in the same commit.
+  More important work asks the holder to yield at a safe point. Deadlocks and overrun estimates are flagged.
+- **Task importance** (`high`, `normal`, `low`), set only by the user; `take` picks the most important ready task.
+- **New commands:** `claim`, `release`, `yield`, `take`, `done`, `task`, `set`, `msg`, `migrate`, `doctor`,
+  `uninstall`. `publish` and hand-edited coordination files are gone.
+- **Faster hooks.** Edits, commits and tool calls never wait on the network.
+- **Plugin.** Install with `/plugin`; one launcher finds a working Python on macOS, Linux and Windows, even
+  when Claude Code starts hooks with an empty PATH.
+- **Cross-OS fixes:** non-ASCII file names, Windows-style claims, case-insensitive file systems, old commit
+  guards that never updated, and fetches that could freeze edits or leave processes behind.
+
+## 2.x (2026-11-06 to 2026-11-09)
+
+Claims, status, a task queue and messages in `.coord/` files on one shared branch; commit guard; hooks for
+session start, prompts and mid-turn messages; Windows support; `install`.

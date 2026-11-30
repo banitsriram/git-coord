@@ -1,0 +1,2 @@
+# LF everywhere: hooks/run-hook.cmd is read by both cmd and sh, and a CRLF line breaks sh.
+* text=auto eol=lf

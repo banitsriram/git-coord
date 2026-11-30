@@ -1,0 +1,24 @@
+{
+  "name": "git-coord",
+  "owner": {
+    "name": "Banit Sriram Ambati",
+    "url": "https://github.com/banitsriram"
+  },
+  "metadata": {
+    "description": "git-coord: coordinate several Claude agents on one repo over git",
+    "version": "3.1.0"
+  },
+  "plugins": [
+    {
+      "name": "git-coord",
+      "source": "./",
+      "description": "Several Claude agents, one repo, no overlapping work: atomic file claims, a fair line with heads-ups, handoff and yield, a task queue by importance, and messages. Git is the only infrastructure.",
+      "version": "3.1.0",
+      "author": {
+        "name": "Banit Sriram Ambati"
+      },
+      "keywords": ["multi-agent", "coordination", "git", "locking", "worktrees"],
+      "category": "productivity"
+    }
+  ]
+}

@@ -107,7 +107,9 @@ def respond(tool, event, verdict, context):
             return 0, json.dumps({"continue": True, "permission": "deny", "user_message": why, "agent_message": why}), ""
         if tool == "copilot":
             return 0, json.dumps({"permissionDecision": "deny", "permissionDecisionReason": why}), ""
-        return 2, "", why  # claude, gemini, kiro, plain: exit 2 and the reason on stderr
+        if tool == "gemini":  # exit 2 also blocks, but Gemini then reports the hook as failed
+            return 0, json.dumps({"decision": "deny", "reason": why}), ""
+        return 2, "", why  # claude, kiro, plain: exit 2 and the reason on stderr
     if not context:
         return 0, "", ""
     text = _text(context)

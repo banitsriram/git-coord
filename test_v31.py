@@ -695,7 +695,8 @@ def other_tools_hooks_block_held_files(t):
     assert json.loads(out)["permissionDecision"] == "deny", out
     code, out, err = run_tool_hook(a, "gemini", "pre", {"cwd": a, "tool_name": "write_file",
                                                          "tool_input": {"file_path": "lib/x.py", "content": ""}})
-    assert code == 2 and "lib/x.py" in err, (code, out, err)
+    deny = json.loads(out)
+    assert code == 0 and deny["decision"] == "deny" and "lib/x.py" in deny["reason"], (code, out, err)
     free = "*** Begin Patch\n*** Add File: docs/a.md\n+hi\n*** End Patch\n"
     assert run_tool_hook(a, "codex", "pre", {"cwd": a, "tool_name": "apply_patch",
                                             "tool_input": {"command": free}}) == (0, "", ""), "free: claimed for it"

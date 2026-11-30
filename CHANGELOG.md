@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.1 (2026-11-30)
+
+- **Gemini CLI:** a refused edit no longer shows up as "hook failed". git-coord now answers with Gemini's
+  deny decision instead of an error exit.
+- **Live-tested with Cursor and Gemini CLI,** as well as Claude Code and Codex. See the README.
+- **README:** a "Why not just use worktrees?" answer, and which tools are live-tested.
+
 ## 3.1.0 (2026-11-29)
 
 - **Every AI tool.** Hooks for Codex, Gemini CLI, Cursor, Copilot and Kiro, and plugins for OpenCode and Amp

@@ -79,7 +79,8 @@ class Adapters(unittest.TestCase):
         code, out, _ = respond("codex", "pre", why, [])
         self.assertEqual((code, json.loads(out)), (0, {"hookSpecificOutput": {
             "hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "git-coord: " + why}}))
-        self.assertEqual(respond("gemini", "pre", why, [])[0:2], (2, ""))
+        code, out, _ = respond("gemini", "pre", why, [])  # exit 2 works but Gemini shows it as "hook failed"
+        self.assertEqual((code, json.loads(out)), (0, {"decision": "deny", "reason": "git-coord: " + why}))
         code, out, _ = respond("cursor", "pre", why, [])
         self.assertEqual(json.loads(out)["permission"], "deny")
         self.assertIn(why, json.loads(out)["agent_message"])

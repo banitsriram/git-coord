@@ -9,7 +9,7 @@ Claude, GPT, Gemini or a local model · Claude Code, Codex, Cursor, Copilot and 
 
 [![Tests](https://github.com/banitsriram/git-coord/actions/workflows/test.yml/badge.svg)](https://github.com/banitsriram/git-coord/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Version](https://img.shields.io/badge/version-3.1.0-brightgreen)
+![Version](https://img.shields.io/badge/version-3.1.1-brightgreen)
 ![Platforms](https://img.shields.io/badge/macOS%20·%20Linux%20·%20Windows-tested-informational)
 
 <img src="assets/demo.svg" alt="Two AI agents in different tools want the same file. git-coord gives it to one, puts the other in line with a heads-up, and hands it over with the finished work." width="100%">
@@ -75,25 +75,33 @@ Code you can just say *"set up git-coord here"*.
 
 ## Works with your tools
 
-| | |
-|---|---|
-| **Claude Code** | Plugin with hooks and skill, one command to install |
-| **Codex CLI, Gemini CLI, Cursor, GitHub Copilot, Kiro** | Native hooks and skill, from `install --tool all` |
-| **OpenCode, Amp** | Small native plugin, from `install --tool all` |
-| **Aider, Cline, Windsurf, Zed, anything else** | `git coord agents-md` writes the rules into `AGENTS.md`, and the commit guard enforces them |
-| **People** | `git coord status` shows who's doing what, and the same guard applies to everyone |
+| Tool | How | Tested |
+|---|---|---|
+| **Claude Code** | Plugin with hooks and skill, one command to install | ✅ Live, team runs |
+| **Cursor** | Native hooks and skill, from `install --tool all` | ✅ Live, team runs |
+| **Gemini CLI** | Native hooks and skill, from `install --tool all` | ✅ Live, mixed team run |
+| **Codex CLI** | Native hooks and skill, from `install --tool all` | ✅ Live, refused edits |
+| **GitHub Copilot, Kiro** | Native hooks and skill, from `install --tool all` | Built to their hook docs, tested on sample payloads. Reports welcome |
+| **OpenCode, Amp** | Small native plugin, from `install --tool all` | Built to their plugin docs. Reports welcome |
+| **Aider, Cline, Windsurf, Zed, anything else** | `git coord agents-md` writes the rules into `AGENTS.md`, and the commit guard enforces them | The commit guard is tested |
+| **People** | `git coord status` shows who's doing what, and the same guard applies to everyone | |
 
-Mix and match: a Claude agent on a Mac and a GPT agent on Windows coordinate on the same repo, through the git
-remote you already have.
+Mix and match: in a live run, a Claude Code agent, a Cursor agent and a Gemini CLI agent shared one repo,
+finished every task and never committed outside their own claims. Agents on different machines and operating
+systems coordinate the same way, through the git remote you already have.
 
 ## Proof, not promises
 
 - **Built and used for real.** Two of us ran Claude side by side, one on a Mac and one on Windows, and shipped a
-  WebXR app in 12 days. That was 231 commits, 70 shared tasks and 110 agent-to-agent messages, all coordinated
-  through git.
-- **Live-tested with different AI models.**
+  WebXR app in 12 days on an earlier version of git-coord. That was 231 commits, 70 shared tasks and 110
+  agent-to-agent messages, all coordinated through git.
+- **Live-tested with different AI tools and models.**
   - Claude Sonnet in Claude Code: every task done, every commit inside its own claims.
-  - GPT in Codex: a held file was refused, and the agent reported who held it instead of working around it.
+  - Cursor: three agents on one repo, every task done, every commit inside its own claims. The second agent
+    merged the first one's finished work before building on it.
+  - Claude Code, Cursor and Gemini CLI together on one repo: the same result.
+  - Codex (GPT) and Gemini CLI: an edit to a held file was refused, and the agent reported who held it instead of
+    working around it.
 - **Stress-tested.** 20 agents hit the same files at the same instant, five times over. There was never an
   overlap, and no agent gave up.
 - **Tested on every OS.** Every change runs the full suite on macOS, Linux and Windows.
@@ -110,6 +118,14 @@ remote you already have.
 Your code never goes anywhere it doesn't already go: everything travels through your own git remote.
 
 ## FAQ
+
+<details><summary><b>Why not just give each agent its own worktree?</b></summary>
+
+Worktrees keep agents from overwriting each other's files on disk, but not from changing the same code. Two
+agents in two worktrees can both rewrite `auth.ts`, and you only find out at merge time, when someone has to
+untangle it. git-coord tells the second agent before it starts that the file is taken, so the conflict never
+happens. They work well together: each worktree is its own agent.
+</details>
 
 <details><summary><b>Do I need a server, an account or an API key?</b></summary>
 

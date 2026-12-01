@@ -1104,8 +1104,22 @@ LEGACY = {"edit-hook": "pre", "tool-hook": "post", "prompt-hook": "prompt", "ses
           "session-end-hook": "end"}  # the Claude hook modes before 3.1, still what its settings call
 
 
-def run_hook(tool, event, payload):
-    """One hook call from any tool: check edits before they happen, tell the agent what it should know."""
+def plugin_caller(payload):
+    """Which tool ran the plugin's Claude-format hooks (hooks/hooks.json): Copilot and Codex install this repo as a
+    plugin and Gemini CLI as an extension, and each wants its answer in its own shape. The payload is Claude's."""
+    env = os.environ
+    if env.get("COPILOT_HOOK_DIR") or env.get("COPILOT_PROJECT_DIR"):
+        return "copilot"
+    if env.get("GEMINI_SESSION_ID") or env.get("GEMINI_PROJECT_DIR"):
+        return "gemini"
+    if isinstance(payload, dict) and ("workspace_roots" in payload or "cursor_version" in payload):
+        return "cursor"
+    return "claude"  # Claude Code, and Codex, which takes Claude's answers
+
+
+def run_hook(tool, event, payload, reply=None):
+    """One hook call from any tool: check edits before they happen, tell the agent what it should know.
+    `reply`: the tool to answer as, when it differs from the payload's shape (the plugin's hooks in another tool)."""
     if tool == "claude" and event == "pre" and isinstance(payload, dict) and "tool_name" not in payload:
         payload = dict(payload, tool_name="Edit")  # its matcher only sends edit tools here
     ev = parse(tool, event, payload)
@@ -1125,7 +1139,7 @@ def run_hook(tool, event, payload):
         repo = Repo(ev.cwd)
         if repo.active() and repo.name:
             repo.detached("session-end")  # this hook must return at once
-    code, out, err = respond(tool, event, verdict, context)
+    code, out, err = respond(reply or tool, event, verdict, context)
     if out:
         sys.stdout.write(out)
     if err:
@@ -1427,6 +1441,23 @@ def global_alias(quiet=False):
         print("git coord <command> now works in every repo on this machine. Start one with: git coord init <name>")
 
 
+def plugin_installed(tool):
+    """Is git-coord already in this tool as its plugin or extension? Then `install --tool all` leaves it alone."""
+    marker = tool_paths()[tool][0]
+    if tool == "codex":
+        return os.path.isdir(os.path.join(marker, "plugins", "cache", "git-coord"))
+    if tool == "gemini":
+        return os.path.isdir(os.path.join(marker, "extensions", "git-coord"))
+    if tool == "copilot":  # its config.json starts with // comments
+        text = "\n".join(l for l in (read_text(os.path.join(marker, "config.json")) or "").splitlines()
+                         if not l.lstrip().startswith("//"))
+        try:
+            return any(p.get("name") == "git-coord" for p in json.loads(text or "{}").get("installedPlugins", []))
+        except (ValueError, AttributeError):
+            return False
+    return False
+
+
 def cmd_install(args):
     if not args.uninstall:
         global_alias()
@@ -1438,9 +1469,12 @@ def cmd_install(args):
                          read_json(settings_path()).get("enabledPlugins", {}).items())
         except (ValueError, AttributeError):
             plugin = False
-        tools = ([] if plugin else ["claude"]) + found  # the plugin already brings Claude Code's hooks
-        print("Found: " + ", ".join(tools or ["no AI tools"]) + (" (Claude Code: using its git-coord plugin)"
-                                                                if plugin else ""))
+        # Its plugin or extension brings the same hooks: don't add a second set (removing ours is still fine).
+        has_plugin = [] if args.uninstall else [t for t in found if plugin_installed(t)]
+        tools = ([] if plugin else ["claude"]) + [t for t in found if t not in has_plugin]
+        using = (["Claude Code"] if plugin else []) + has_plugin
+        print("Found: " + ", ".join(tools or ["no AI tools"]) + (f" (using the git-coord plugin in {', '.join(using)})"
+                                                                if using else ""))
     code = 0
     for t in tools:
         if t == "claude":
@@ -1552,7 +1586,7 @@ def main(argv):
         except ValueError:
             data = {}
         try:
-            return run_hook(tool, event, data)
+            return run_hook(tool, event, data, plugin_caller(data) if hook in LEGACY else None)
         except Exception as e:  # noqa: BLE001 - a hook must never break the tool it runs in
             sys.stderr.write(f"git-coord: internal error in the {event} hook ({e!r}); please report it\n")
             return 0

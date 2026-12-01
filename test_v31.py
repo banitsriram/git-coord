@@ -671,6 +671,14 @@ def launcher_skips_python_when_unused(t):
     Repo(b).fetch()
     r = launcher(b, "edit-hook", {"cwd": b, "tool_input": {"file_path": os.path.join(b, "held.txt")}}, env)
     assert r.returncode == 2, "edit checks always run: the file may be in another repo than the session's"
+    # The same plugin hooks in Copilot and Gemini CLI: each gets the refusal in its own shape, as a clean exit
+    # (a Copilot hook that fails denies every call; Gemini reports a failed hook as broken).
+    edit = {"cwd": b, "tool_name": "edit", "tool_input": {"file_path": os.path.join(b, "held.txt")}}
+    r = launcher(b, "edit-hook", edit, dict(env, COPILOT_HOOK_DIR=os.path.join(HERE, "hooks")))
+    assert r.returncode == 0 and json.loads(r.stdout)["permissionDecision"] == "deny", (r.stdout, r.stderr)
+    r = launcher(b, "session-hook", {"cwd": b}, dict(env, GEMINI_SESSION_ID="s1", GEMINI_PROJECT_DIR=b))
+    out = r.stdout.strip()  # Gemini takes JSON only on stdout: notices as additionalContext, or nothing
+    assert r.returncode == 0 and (not out or "hookSpecificOutput" in json.loads(out)), (r.stdout, r.stderr)
 
 
 
@@ -731,6 +739,13 @@ def install_detects_tools(t):
             texts[tool] = f.read()
         assert "hook" in texts[tool] or tool == "claude", (tool, texts[tool])
     assert "/hooks" in out, "tells the user Codex needs its hooks trusted"
+    # Where git-coord is already installed as the tool's plugin or extension, `install --tool all` skips that tool.
+    os.makedirs(os.path.join(home, ".codex", "plugins", "cache", "git-coord"))
+    os.makedirs(os.path.join(home, ".gemini", "extensions", "git-coord"))
+    with open(os.path.join(home, ".copilot", "config.json"), "w") as f:
+        f.write('// managed\n{"installedPlugins": [{"name": "git-coord", "version": "3.1.2"}]}\n')
+    out = install("--tool", "all")
+    assert "using the git-coord plugin in codex, gemini, copilot" in out and "cursor" in out.split("(")[0], out
     with open(os.path.join(home, ".agents", "skills", "git-coord", "SKILL.md"), encoding="utf-8") as f:
         skill = f.read()
     assert skill.startswith("---\nname: git-coord") and COORD.replace("\\", "/") in skill, "skill with the command"
@@ -944,7 +959,7 @@ def install_makes_git_coord_work_everywhere(t):
     with open(os.path.join(home, ".claude", "settings.json"), "w") as f:
         json.dump({"enabledPlugins": {"git-coord@git-coord": True}}, f)
     r = sh(t, sys.executable, COORD, "install", "--tool", "all", env=env)
-    assert "using its git-coord plugin" in r.stdout and "coord.py" not in open(
+    assert "using the git-coord plugin in Claude Code" in r.stdout and "coord.py" not in open(
         os.path.join(home, ".claude", "settings.json")).read(), "no second copy of the hooks next to the plugin"
     _, clone = new_remote(t, "r")
     a = clone("alpha")

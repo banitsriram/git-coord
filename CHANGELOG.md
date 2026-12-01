@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.1.2 (2026-12-01)
+
+- **One plugin for every major tool.** The same repo now installs as a plugin in Codex
+  (`codex plugin marketplace add banitsriram/git-coord`) and GitHub Copilot CLI
+  (`copilot plugin marketplace add banitsriram/git-coord`), and as a Gemini CLI extension
+  (`gemini extensions install https://github.com/banitsriram/git-coord`). One hooks file serves all four:
+  git-coord answers each tool in its own format, and the hooks find their launcher in every tool.
+- **Copilot's patch-style edits** (the change sent as patch text) are now read, so they're claimed and checked.
+- **`install --tool all` skips tools that already have the plugin,** so nothing is hooked twice.
+- **Live-tested through the plugin** in Claude Code, Codex and Copilot, and as an extension in Gemini CLI.
+
 ## 3.1.1 (2026-11-30)
 
 - **Gemini CLI:** a refused edit no longer shows up as "hook failed". git-coord now answers with Gemini's

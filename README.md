@@ -9,7 +9,7 @@ Claude, GPT, Gemini or a local model · Claude Code, Codex, Cursor, Copilot and 
 
 [![Tests](https://github.com/banitsriram/git-coord/actions/workflows/test.yml/badge.svg)](https://github.com/banitsriram/git-coord/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Version](https://img.shields.io/badge/version-3.1.1-brightgreen)
+![Version](https://img.shields.io/badge/version-3.1.2-brightgreen)
 ![Platforms](https://img.shields.io/badge/macOS%20·%20Linux%20·%20Windows-tested-informational)
 
 <img src="assets/demo.svg" alt="Two AI agents in different tools want the same file. git-coord gives it to one, puts the other in line with a heads-up, and hands it over with the finished work." width="100%">
@@ -27,14 +27,19 @@ line, does other work meanwhile, and gets the file handed over the moment it's f
 
 ## Install in 30 seconds
 
-**Claude Code:** two commands, then restart Claude Code.
+**As a plugin, in the tool you use.** Same repo, one install each:
 
-```text
-/plugin marketplace add banitsriram/git-coord
-/plugin install git-coord@git-coord
-```
+| Tool | Install |
+|---|---|
+| **Claude Code** | `/plugin marketplace add banitsriram/git-coord`, then `/plugin install git-coord@git-coord`, then restart |
+| **Codex** | `codex plugin marketplace add banitsriram/git-coord`, then `codex plugin add git-coord@git-coord` |
+| **GitHub Copilot CLI** | `copilot plugin marketplace add banitsriram/git-coord`, then `copilot plugin install git-coord@git-coord` |
+| **Gemini CLI** | `gemini extensions install https://github.com/banitsriram/git-coord` |
 
-**Every other tool (Codex, Gemini CLI, Cursor, Copilot, Kiro, OpenCode, Amp), all at once.** On macOS or Linux:
+Copilot runs plugin hooks in folders you've trusted. Gemini notes at start that it skips the other tools' hook
+names; that's expected.
+
+**Cursor, Kiro, OpenCode, Amp, or every tool at once:** one line. On macOS or Linux:
 
 ```bash
 git clone https://github.com/banitsriram/git-coord ~/.git-coord && python3 ~/.git-coord/skills/git-coord/coord.py install --tool all
@@ -46,17 +51,13 @@ On Windows (PowerShell):
 git clone https://github.com/banitsriram/git-coord $HOME\.git-coord; python $HOME\.git-coord\skills\git-coord\coord.py install --tool all
 ```
 
-It finds the AI tools you have and adds git-coord to each, without touching your other settings. Re-running is
-safe, and `uninstall --tool all` removes it. You need `git` and Python 3.9 or newer.
+It finds the AI tools you have and adds git-coord to each (skipping any that already have the plugin), without
+touching your other settings. It also makes `git coord <command>` work in every repo. Re-running is safe, and
+`uninstall --tool all` removes it. You need `git` and Python 3.9 or newer.
 
-**Then, in any repo, give each agent a name:**
+**Then, in any repo, tell your agent *"set up git-coord here"*,** or run `git coord init alice` yourself.
 
-```bash
-git coord init alice
-```
-
-That's it. Your agents now claim what they edit, wait their turn and hand work over on their own. With Claude
-Code you can just say *"set up git-coord here"*.
+That's it. Your agents now claim what they edit, wait their turn and hand work over on their own.
 
 ## What you get
 
@@ -77,11 +78,12 @@ Code you can just say *"set up git-coord here"*.
 
 | Tool | How | Tested |
 |---|---|---|
-| **Claude Code** | Plugin with hooks and skill, one command to install | ✅ Live, team runs |
+| **Claude Code** | Plugin with hooks and skill | ✅ Live, team runs |
+| **Codex CLI** | Plugin, or `install --tool all` | ✅ Live, refused edits (plugin and hooks) |
+| **GitHub Copilot CLI** | Plugin, or `install --tool all` | ✅ Live, refused edits (plugin) |
+| **Gemini CLI** | Extension, or `install --tool all` | ✅ Live, mixed team run and refused edits |
 | **Cursor** | Native hooks and skill, from `install --tool all` | ✅ Live, team runs |
-| **Gemini CLI** | Native hooks and skill, from `install --tool all` | ✅ Live, mixed team run |
-| **Codex CLI** | Native hooks and skill, from `install --tool all` | ✅ Live, refused edits |
-| **GitHub Copilot, Kiro** | Native hooks and skill, from `install --tool all` | Built to their hook docs, tested on sample payloads. Reports welcome |
+| **Kiro** | Native hooks and skill, from `install --tool all` | Built to its hook docs, tested on sample payloads. Reports welcome |
 | **OpenCode, Amp** | Small native plugin, from `install --tool all` | Built to their plugin docs. Reports welcome |
 | **Aider, Cline, Windsurf, Zed, anything else** | `git coord agents-md` writes the rules into `AGENTS.md`, and the commit guard enforces them | The commit guard is tested |
 | **People** | `git coord status` shows who's doing what, and the same guard applies to everyone | |
@@ -188,7 +190,10 @@ git coord agents-md | doctor | install [--tool <name>|all] | uninstall [--tool <
 
 ## Update
 
-Claude Code: `/plugin update git-coord@git-coord`. Everything else:
+Update the way you installed: `/plugin update git-coord@git-coord` in Claude Code,
+`codex plugin marketplace upgrade git-coord` then `codex plugin add git-coord@git-coord`,
+`copilot plugin update git-coord`,
+`gemini extensions update git-coord`, or for the one-line install:
 
 ```bash
 git -C ~/.git-coord pull

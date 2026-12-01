@@ -60,6 +60,9 @@ def parse(tool, event, payload):
     if event != "pre" and event != "post":
         return Event(event, cwd, subagent=sub)
     name, args = _tool_and_input(tool, payload)
+    text_patch = isinstance(args, str) and "*** Begin Patch" in args  # Copilot's Edit: the patch as plain text
+    if text_patch:
+        args = {"command": args}
     if not isinstance(name, str) or not isinstance(args, dict):
         # nothing to check before an unknown tool; after any tool call, notices are still worth delivering
         return Event("other", cwd, subagent=sub) if event == "post" or isinstance(name, str) else None
@@ -70,7 +73,7 @@ def parse(tool, event, payload):
     if low not in EDIT_TOOLS:
         return Event("other", cwd, name, subagent=sub)
     rels = []
-    patch = args.get("command") if low in ("apply_patch", "patch") else None
+    patch = args.get("command") if low in ("apply_patch", "patch") or text_patch else None
     if isinstance(patch, str):
         rels = [(m.group(1) or m.group(2)).strip() for m in PATCH_FILE.finditer(patch)]
     rels += [args[k] for k in PATH_KEYS if isinstance(args.get(k), str)][:1]

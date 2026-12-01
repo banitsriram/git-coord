@@ -39,6 +39,12 @@ class Adapters(unittest.TestCase):
     def test_every_tool_is_covered(self):
         self.assertEqual(set(EDITS), set(TOOLS))
 
+    def test_patch_sent_as_plain_text(self):
+        # Copilot running the plugin's Claude-format hooks: its Edit tool's input is the patch itself (recorded live).
+        payload = {"hook_event_name": "PreToolUse", "cwd": CWD, "tool_name": "Edit", "tool_input": PATCH}
+        ev = parse("claude", "pre", payload)
+        self.assertEqual((ev.kind, ev.paths, ev.whole), ("edit", [F, os.path.join(CWD, "docs", "new.md")], True))
+
     def test_edit_payloads(self):
         for tool, payload in EDITS.items():
             ev = parse(tool, "pre", payload)

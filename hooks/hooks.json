@@ -2,12 +2,12 @@
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|apply_patch|edit|create",
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" edit-hook",
-            "powershell": "& \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" edit-hook",
+            "command": "\"${COPILOT_HOOK_DIR:-${CLAUDE_PLUGIN_ROOT}/hooks}/run-hook.cmd\" edit-hook",
+            "powershell": "& \"$(if ($env:COPILOT_HOOK_DIR) { $env:COPILOT_HOOK_DIR } else { \"$env:CLAUDE_PLUGIN_ROOT/hooks\" })/run-hook.cmd\" edit-hook",
             "shell": "bash"
           }
         ]
@@ -18,8 +18,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-hook",
-            "powershell": "& \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-hook",
+            "command": "d=\"${extensionPath}\"; \"${COPILOT_HOOK_DIR:-${CLAUDE_PLUGIN_ROOT:-$d}/hooks}/run-hook.cmd\" session-hook",
+            "powershell": "& \"$(if ($env:COPILOT_HOOK_DIR) { $env:COPILOT_HOOK_DIR } else { \"$env:CLAUDE_PLUGIN_ROOT/hooks\" })/run-hook.cmd\" session-hook",
             "shell": "bash"
           }
         ]
@@ -30,8 +30,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" prompt-hook",
-            "powershell": "& \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" prompt-hook",
+            "command": "\"${COPILOT_HOOK_DIR:-${CLAUDE_PLUGIN_ROOT}/hooks}/run-hook.cmd\" prompt-hook",
+            "powershell": "& \"$(if ($env:COPILOT_HOOK_DIR) { $env:COPILOT_HOOK_DIR } else { \"$env:CLAUDE_PLUGIN_ROOT/hooks\" })/run-hook.cmd\" prompt-hook",
             "shell": "bash"
           }
         ]
@@ -43,8 +43,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" tool-hook",
-            "powershell": "& \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" tool-hook",
+            "command": "\"${COPILOT_HOOK_DIR:-${CLAUDE_PLUGIN_ROOT}/hooks}/run-hook.cmd\" tool-hook",
+            "powershell": "& \"$(if ($env:COPILOT_HOOK_DIR) { $env:COPILOT_HOOK_DIR } else { \"$env:CLAUDE_PLUGIN_ROOT/hooks\" })/run-hook.cmd\" tool-hook",
             "shell": "bash"
           }
         ]
@@ -55,9 +55,46 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-end-hook",
-            "powershell": "& \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook.cmd\" session-end-hook",
+            "command": "d=\"${extensionPath}\"; \"${COPILOT_HOOK_DIR:-${CLAUDE_PLUGIN_ROOT:-$d}/hooks}/run-hook.cmd\" session-end-hook",
+            "powershell": "& \"$(if ($env:COPILOT_HOOK_DIR) { $env:COPILOT_HOOK_DIR } else { \"$env:CLAUDE_PLUGIN_ROOT/hooks\" })/run-hook.cmd\" session-end-hook",
             "shell": "bash"
+          }
+        ]
+      }
+    ],
+    "BeforeTool": [
+      {
+        "matcher": "write_file|replace",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${extensionPath}/hooks/run-hook.cmd\" hook gemini pre",
+            "name": "git-coord-pre",
+            "timeout": 30000
+          }
+        ]
+      }
+    ],
+    "AfterTool": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${extensionPath}/hooks/run-hook.cmd\" hook gemini post",
+            "name": "git-coord-post",
+            "timeout": 30000
+          }
+        ]
+      }
+    ],
+    "BeforeAgent": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${extensionPath}/hooks/run-hook.cmd\" hook gemini prompt",
+            "name": "git-coord-prompt",
+            "timeout": 30000
           }
         ]
       }

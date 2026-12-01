@@ -7,7 +7,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "skills", "git-coord"))
-from gitcoord.adapters import TOOLS, parse, respond  # noqa: E402
+from gitcoord.adapters import TOOLS, parse, respond, shell_targets  # noqa: E402
 
 CWD = os.path.abspath(os.sep + "repo")
 F = os.path.join(CWD, "src", "a.py")
@@ -38,6 +38,30 @@ SHELLS = {
 class Adapters(unittest.TestCase):
     def test_every_tool_is_covered(self):
         self.assertEqual(set(EDITS), set(TOOLS))
+
+    def test_shell_targets(self):
+        """Files a shell command would write, so it can be checked before it runs. Conservative: anything unsure
+        (variables, globs, interpreters' own code) is left to the after-the-fact check and the commit guard."""
+        t = lambda cmd: [os.path.relpath(p, CWD).replace(os.sep, "/") for p in shell_targets(cmd, CWD)]
+        self.assertEqual(t("echo hi > a.txt"), ["a.txt"])
+        self.assertEqual(t("echo hi >> logs/x.log 2>/dev/null && cat x"), ["logs/x.log"])
+        self.assertEqual(t("echo '>' not-a-file; echo \"a>b\" 2>&1"), [])
+        self.assertEqual(t("sed -i '' 's/a/b/' src/a.py"), ["src/a.py"])
+        self.assertEqual(t("sed -i.bak -e s/a/b/ f1 f2"), ["f1", "f2"])
+        self.assertEqual(t("sed -n 1p f && grep x f"), [])
+        self.assertEqual(t("cat a | tee -a b c"), ["b", "c"])
+        self.assertEqual(t("rm -f old.txt dir/x 2>/dev/null"), ["old.txt", "dir/x"])
+        self.assertEqual(t("mv a.txt b.txt; cp a b; touch new.py"), ["a.txt", "b.txt", "b", "new.py"])
+        self.assertEqual(t("git rm -q f && git mv g h && git restore i"), ["f", "g", "h", "i"])
+        self.assertEqual(t("perl -pi -e 's/x/y/' f"), ["f"])
+        self.assertEqual(t("cd src && echo x > y.py"), ["src/y.py"])
+        self.assertEqual(t("cat > f.md <<'EOF'\n> quoted > lines\nEOF\necho z > g"), ["f.md", "g"])
+        self.assertEqual(t('echo x > "$OUT"; rm *.pyc; ls -la; git status; npm test'), [])
+        self.assertEqual(t("echo x > /dev/null; FOO=1 make > build.log"), ["build.log"])
+        self.assertEqual(t("echo 'unclosed"), [])
+        # Recorded from Codex: a quoted sed script with line breaks in it, then a second command on its own line.
+        self.assertEqual(t("sed -i '' '1i\\\n# hi\n' f.txt\necho a > b"), ["f.txt", "b"])
+        self.assertEqual(t("cat <<< 'x' > here.txt"), ["here.txt"])
 
     def test_patch_sent_as_plain_text(self):
         # Copilot running the plugin's Claude-format hooks: its Edit tool's input is the patch itself (recorded live).

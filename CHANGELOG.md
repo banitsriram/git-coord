@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.3 (2026-12-01)
+
+- **Shell edits are checked before they run.** `sed -i`, `>`/`>>`, `tee`, `rm`, `mv`, `cp`, `touch`, `truncate`,
+  `perl -i` and `git rm/mv/restore` are read before the command runs, like an edit: a file another agent holds
+  refuses the command, a free one is claimed. Commands it can't read safely (variables, globs) are left to the
+  after-the-fact notice and the commit guard. Repos without git-coord still skip Python for shell commands.
+
 ## 3.1.2 (2026-12-01)
 
 - **One plugin for every major tool.** The same repo now installs as a plugin in Codex

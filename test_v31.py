@@ -682,6 +682,24 @@ def launcher_skips_python_when_unused(t):
 
 
 
+@test
+def shell_writes_checked_before_they_run(t):
+    """Agents often edit through the shell (sed -i, >, tee, rm). Those are checked before they run, like edits:
+    a held file refuses the command, a free one is claimed, and other commands pass untouched."""
+    a, b = setup(t, "alpha", "beta")
+    assert cli(b, "claim", "lib/")[0] == 0
+    Repo(a).fetch()
+    shell = lambda cmd: {"cwd": a, "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": cmd}}
+    code, out, err = run_tool_hook(a, "codex", "pre-shell", shell("sed -i 's/a/b/' lib/x.py"))
+    assert code == 0 and "held by beta" in json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"], out
+    assert run_tool_hook(a, "codex", "pre-shell", shell("echo hi > notes.md")) == (0, "", ""), "free: claimed for it"
+    assert any(c.path == "notes.md" for c in Repo(a).load().agents["alpha"].claims), "claimed on the shell write"
+    assert run_tool_hook(a, "codex", "pre-shell", shell("ls -la && npm test")) == (0, "", ""), "reads pass"
+    # Through the plugin's launcher (Claude Code's Bash), exactly as the plugin's hooks.json calls it.
+    r = launcher(a, "shell-hook", shell("rm lib/x.py"), dict(ENV))
+    assert r.returncode == 2 and "held by beta" in r.stderr, (r.stdout, r.stderr)
+
+
 def run_tool_hook(clone, tool, event, payload):
     r = subprocess.run([sys.executable, COORD, "hook", tool, event], input=json.dumps(payload), capture_output=True,
                        text=True, env=ENV, timeout=60)

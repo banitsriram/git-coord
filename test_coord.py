@@ -400,9 +400,9 @@ with tempfile.TemporaryDirectory() as t:
     with open(os.path.join(HERE, "hooks", "hooks.json"), encoding="utf-8") as fh:
         spec = json.load(fh)["hooks"]
     assert {e: [h["command"].split()[-1] for x in spec[e] for h in x["hooks"]] for e in spec} == {
-        "PreToolUse": ["edit-hook"], "SessionStart": ["session-hook"], "UserPromptSubmit": ["prompt-hook"],
+        "PreToolUse": ["edit-hook", "shell-hook"], "SessionStart": ["session-hook"], "UserPromptSubmit": ["prompt-hook"],
         "PostToolUse": ["tool-hook"], "SessionEnd": ["session-end-hook"],  # Claude Code, Codex, Copilot
-        "BeforeTool": ["pre"], "AfterTool": ["post"], "BeforeAgent": ["prompt"]}, spec  # Gemini CLI's own events
+        "BeforeTool": ["pre", "pre-shell"], "AfterTool": ["post"], "BeforeAgent": ["prompt"]}, spec  # Gemini CLI's own events
     assert cli(a, "claim", "plug.txt")[0] == 0
     Repo(b).fetch()
     bash = shutil.which("bash")

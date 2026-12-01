@@ -11,6 +11,17 @@
             "shell": "bash"
           }
         ]
+      },
+      {
+        "matcher": "Bash|bash|shell|exec_command|local_shell|powershell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${COPILOT_HOOK_DIR:-${CLAUDE_PLUGIN_ROOT}/hooks}/run-hook.cmd\" shell-hook",
+            "powershell": "& \"$(if ($env:COPILOT_HOOK_DIR) { $env:COPILOT_HOOK_DIR } else { \"$env:CLAUDE_PLUGIN_ROOT/hooks\" })/run-hook.cmd\" shell-hook",
+            "shell": "bash"
+          }
+        ]
       }
     ],
     "SessionStart": [
@@ -70,6 +81,17 @@
             "type": "command",
             "command": "\"${extensionPath}/hooks/run-hook.cmd\" hook gemini pre",
             "name": "git-coord-pre",
+            "timeout": 30000
+          }
+        ]
+      },
+      {
+        "matcher": "run_shell_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${extensionPath}/hooks/run-hook.cmd\" hook gemini pre-shell",
+            "name": "git-coord-pre-shell",
             "timeout": 30000
           }
         ]

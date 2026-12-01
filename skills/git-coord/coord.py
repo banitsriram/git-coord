@@ -41,7 +41,7 @@ from gitcoord.model import (MAX_DONE, MAX_MESSAGES, MAX_MSG, NAME_RE, PRIORITY, 
                             split_claim, until_epoch)
 from gitcoord.notices import (claim_keys, describe, heads_up, mark_seen, minutes_left, notices,  # noqa: E402
                               status_text, unseen)
-from gitcoord.adapters import TOOLS, parse, respond  # noqa: E402
+from gitcoord.adapters import shell_targets, TOOLS, parse, respond  # noqa: E402
 from gitcoord.symbols import chain, changed_lines, symbols  # noqa: E402
 from gitcoord.store import GIT, WINDOWS, Busy, PushError, Repo, TooNew, git_at, run_killable  # noqa: E402
 
@@ -1100,8 +1100,8 @@ def notice_lines(cwd, shell):
     return new
 
 
-LEGACY = {"edit-hook": "pre", "tool-hook": "post", "prompt-hook": "prompt", "session-hook": "session",
-          "session-end-hook": "end"}  # the Claude hook modes before 3.1, still what its settings call
+LEGACY = {"edit-hook": "pre", "shell-hook": "pre", "tool-hook": "post", "prompt-hook": "prompt",
+          "session-hook": "session", "session-end-hook": "end"}  # the Claude hook modes before 3.1, still what its settings call
 
 
 def plugin_caller(payload):
@@ -1129,6 +1129,11 @@ def run_hook(tool, event, payload, reply=None):
     if event == "pre" and ev.kind == "edit":
         for p in ev.paths:
             verdict = edit_verdict(p, ev.edits if len(ev.paths) == 1 else [])
+            if verdict:
+                break
+    elif event == "pre" and ev.kind == "shell":  # sed -i, >, tee, rm...: checked like an edit, before it runs
+        for p in shell_targets(ev.command, ev.cwd):
+            verdict = None if os.path.isdir(p) else edit_verdict(p, [])
             if verdict:
                 break
     elif event in ("post", "prompt"):
@@ -1238,6 +1243,10 @@ TOOL_EVENTS = {  # that tool's event name: (matcher or None, our event)
     "kiro": {"PreToolUse": ("write", "pre"), "PostToolUse": (None, "post"), "SessionStart": (None, "session"),
              "UserPromptSubmit": (None, "prompt"), "SessionEnd": (None, "end")},
 }
+# Each tool's shell tool, checked before it runs (sed -i, >, rm...). A separate entry ("pre-shell") so the launcher
+# can skip Python in repos without git-coord: unlike an edit, a shell command runs in the session's repo.
+SHELL_PRE = {"codex": ("PreToolUse", "Bash|shell|exec_command|local_shell"), "gemini": ("BeforeTool", "run_shell_command"),
+             "cursor": ("preToolUse", "Shell"), "kiro": ("PreToolUse", "execute_bash|shell")}
 LAUNCHER = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(SELF))), "hooks", "run-hook.cmd")
 
 PLUGIN_JS = {
@@ -1339,10 +1348,11 @@ def tool_config(tool, data, add):
             return {"version": 1, "hooks": {ev: [{"type": "command", "bash": hook_command(tool, ours_ev),
                                                   "powershell": "& " + hook_command(tool, ours_ev), "timeoutSec": 30}]
                                             for ev, (_, ours_ev) in events.items()}}
+        pairs = [*events.items(), (SHELL_PRE[tool][0], (SHELL_PRE[tool][1], "pre-shell"))]
         return {"version": "v1", "hooks": [{"name": f"git-coord {ours_ev}", "trigger": ev,
                                             **({"matcher": m} if m else {}),
                                             "action": {"type": "command", "command": hook_command(tool, ours_ev)},
-                                            "timeout": 30} for ev, (m, ours_ev) in events.items()]}
+                                            "timeout": 30} for ev, (m, ours_ev) in pairs]}
     hooks = data.setdefault("hooks", {})
     if not isinstance(hooks, dict):
         raise ValueError("its hooks entry isn't an object")
@@ -1360,7 +1370,8 @@ def tool_config(tool, data, add):
         else:
             del hooks[ev]
     if add:
-        for ev, (m, our) in events.items():
+        for ev, (m, our) in [*events.items(), *([(SHELL_PRE[tool][0], (SHELL_PRE[tool][1], "pre-shell"))]
+                                               if tool in SHELL_PRE else [])]:
             cmd = hook_command(tool, our)
             if tool == "cursor":
                 entry = {"command": cmd, "timeout": 30, **({"matcher": m} if m else {})}
@@ -1581,6 +1592,7 @@ def main(argv):
     hook = argv[1] if len(argv) > 1 else ""
     if hook in LEGACY or (hook == "hook" and len(argv) > 3):
         tool, event = ("claude", LEGACY[hook]) if hook in LEGACY else (argv[2], argv[3])
+        event = "pre" if event == "pre-shell" else event  # its own name so the launcher can skip unused repos
         try:
             data = json.load(sys.stdin)
         except ValueError:

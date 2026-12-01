@@ -5,6 +5,7 @@ ends). Shapes follow each tool's hooks docs as of 2026-11-29; see tests/test_ada
 import json
 import os
 import re
+import shlex
 from dataclasses import dataclass, field
 from typing import List
 
@@ -89,6 +90,121 @@ def parse(tool, event, payload):
     whole = low in WHOLE or bool(patch) or not edits
     paths = [os.path.normpath(os.path.join(cwd, p)) for p in rels]
     return Event("edit", cwd, name, paths, [] if whole else edits, whole, subagent=sub)
+
+
+_SEPARATORS = {";", "&&", "||", "|", "&", "|&", ";;"}
+_REDIRECTS = {">", ">>", ">|", "&>", "&>>"}
+_NOT_FILES = {"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty", "-"}
+
+
+def _unquote(word):
+    return word[1:-1] if len(word) >= 2 and word[0] == word[-1] and word[0] in "'\"" else word
+
+
+def _literal(word):
+    """A plain file name: nothing the shell would expand into something else (variables, globs, ~, braces)."""
+    return bool(word) and not any(ch in word for ch in "$`*?[{~")
+
+
+def _writes(words, base):
+    """(new base, [files this simple command writes]) for the commands that commonly change files."""
+    words = [_unquote(w) for w in words]
+    while words and "=" in words[0] and not words[0].startswith("-"):
+        words = words[1:]  # FOO=1 make
+    if not words:
+        return base, []
+    cmd, args = os.path.basename(words[0]), words[1:]
+    if cmd == "cd":
+        return (os.path.join(base, args[0]) if args and _literal(args[0]) else base), []
+    if cmd == "git" and args[:1] and args[0] in ("rm", "mv", "restore", "checkout"):
+        rest = args[1:]
+        if args[0] == "checkout":  # only `git checkout -- <files>` rewrites files
+            rest = rest[rest.index("--") + 1:] if "--" in rest else []
+        return base, [a for a in rest if not a.startswith("-")]
+    files = [a for a in args if not a.startswith("-")]
+    if cmd in ("rm", "touch", "tee", "unlink", "shred", "mv"):
+        return base, files
+    if cmd in ("cp", "install", "ln"):
+        if len(files) < 2:
+            return base, []
+        dest = files[-1]
+        if os.path.isdir(os.path.join(base, dest)):  # copied into a folder: the files land there
+            return base, [os.path.join(dest, os.path.basename(f)) for f in files[:-1]]
+        return base, [dest]
+    if cmd == "truncate":
+        return base, [a for i, a in enumerate(args) if not a.startswith("-") and args[i - 1] not in ("-s", "--size")]
+    in_place = (cmd == "sed" and any(a == "-i" or a.startswith(("-i", "--in-place")) for a in args)) or \
+               (cmd == "perl" and any(a.startswith("-") and not a.startswith("--") and "i" in a[1:] for a in args))
+    if not in_place:
+        return base, []
+    pos, script_given, skip = [], False, False
+    for i, a in enumerate(args):
+        if skip:
+            skip = False
+        elif a in ("-e", "-f", "--expression", "--file"):
+            script_given, skip = True, True
+        elif a == "-i" and cmd == "sed" and i + 1 < len(args) and args[i + 1] == "":
+            skip = True  # BSD sed: -i '' (no backup suffix)
+        elif not a.startswith("-"):
+            pos.append(a)
+    return base, pos if script_given else pos[1:]
+
+
+_HEREDOC = re.compile(r"(?<!<)<<-?(?!<)\s*(['\"]?)([A-Za-z_][\w.-]*)\1")
+
+
+def _without_heredocs(command):
+    """The command with here-document bodies taken out: they're input text, not commands."""
+    out, delim = [], None
+    for line in command.split("\n"):
+        if delim is not None:
+            if line.strip() == delim:
+                delim = None
+            continue
+        out.append(line)
+        m = _HEREDOC.search(line)
+        if m:
+            delim = m.group(2)
+    return "\n".join(out)
+
+
+def shell_targets(command, cwd):
+    """Absolute paths of the files a shell command would write, before it runs: redirections, tee, sed/perl -i,
+    rm, mv, cp, touch, truncate and git rm/mv/restore. Conservative: a command it can't read, or a name the shell
+    would expand (variables, globs), adds nothing; the after-the-fact check and the commit guard cover those."""
+    if not isinstance(command, str):
+        return []
+    lex = shlex.shlex(_without_heredocs(command), posix=False, punctuation_chars="();<>|&\n")
+    lex.whitespace, lex.whitespace_split = " \t\r", True  # an unquoted line break ends a command
+    try:
+        tokens = list(lex) + [";"]
+    except ValueError:
+        return []  # unbalanced quotes: not something to guess at
+    found, base, words, i = [], cwd, [], 0
+    while i < len(tokens):
+        tok = tokens[i]
+        nxt = tokens[i + 1] if i + 1 < len(tokens) else ""
+        if tok in _SEPARATORS or tok == "\n" or set(tok) <= set(";\n"):
+            base, files = _writes(words, base)
+            found += [(base, f) for f in files]
+            words = []
+        elif tok in _REDIRECTS or tok in ("<", "<<", "<<-", "<<<", ">&", "<&"):
+            if tok in _REDIRECTS and words and words[-1].isdigit():
+                words.pop()  # the 2 of 2>file
+            if tok in _REDIRECTS and not nxt.startswith("&"):
+                found.append((base, nxt))
+            i += 1  # the operator's word is consumed
+        else:
+            words.append(tok)
+        i += 1
+    out = []
+    for b, f in found:
+        f = _unquote(f)
+        if _literal(f) and f not in _NOT_FILES:
+            p = os.path.normpath(os.path.join(b, f))
+            if p not in out:
+                out.append(p)
+    return out
 
 
 def _text(lines):

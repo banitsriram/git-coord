@@ -37,7 +37,8 @@ The commit guard works with every tool: it refuses commits that touch files you 
 5. **Work only inside your claims.** Never get around a refusal or the commit guard with shell commands or
    `--no-verify` unless the user says so. If a command of yours changes files you don't hold, you're told:
    claim them, or undo the change.
-6. **Commit small, push soon,** and prefix every commit with your name: `alpha: add login validation`.
+6. **Commit small, push soon,** and prefix every commit with your name: `alpha: add login validation`. Pushing
+   hands a file someone is waiting for to them, once your work on it is pushed; claim it again if you need more.
 7. **`done <commit>`** when the task is finished. It refuses until your work is committed and pushed, then hands
    your claims to whoever is next. Use `release <path>` for anything you finish early.
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.4 (2026-12-01)
+
+- **Files hand over on their own after a push.** When you push, each file someone else is waiting for passes to
+  them, once your work on it since claiming is committed and pushed (they still merge it before editing). Files
+  nobody waits for, claims with no work yet, and uncommitted changes stay yours. No `done` or `release` needed for
+  the common case of finishing a file someone else needs.
+
 ## 3.1.3 (2026-12-01)
 
 - **Shell edits are checked before they run.** `sed -i`, `>`/`>>`, `tee`, `rm`, `mv`, `cp`, `touch`, `truncate`,

@@ -1088,6 +1088,49 @@ def cmd_session_end(args):
     return 0 if run(repo, me, "session ended", change) else 1
 
 
+PUSHED = re.compile(r"\bgit\b[^;&|\n]*\bpush\b")
+
+
+def hand_over_after_push(cwd):
+    """Just pushed: hand each file someone is waiting for to them, if my work on it since claiming is committed and
+    pushed (they must merge it before editing). Nobody waiting, no work yet, or uncommitted changes: I keep it."""
+    repo = Repo(cwd)
+    if not repo.active() or not repo.name:
+        return []
+    me, s, now = repo.name, repo.load(), time.time()
+    a = s.agents.get(me)
+    if not a:
+        return []
+    ready = []
+    for c in a.claims:
+        waited = any(touches(r.paths, [c.path]) for n, x in s.agents.items() if n != me for r in x.waiting)
+        if not waited or not c.since:  # a claim from before 3.1 has no start time: leave it to done/release
+            continue
+        try:
+            sha = (letting_go(repo, [c.path]).get(c.path) or ("",))[0]
+        except Refuse:
+            continue  # uncommitted or unpushed
+        if sha and int(repo.git("log", "-1", "--format=%ct", sha) or 0) >= c.since:
+            ready.append(c.path)
+    if not ready:
+        return []
+
+    def change(st):
+        x = st.agents.get(me)
+        if x:
+            record_landed(x, letting_go(repo, ready), now)
+            x.claims = [c for c in x.claims if c.path not in ready]
+    try:
+        state, _ = repo.transact(me, f"release {' '.join(ready)} (pushed, and waited for)", change, now,
+                                 tries=2, timeout=8, budget=0)  # a hook: never stall the tool
+    except (Busy, PushError, TooNew, Refuse, OSError):
+        return []
+    got = {p: next((n for n, x in state.agents.items() for c in x.claims if c.path == p), "") for p in ready}
+    return [f"{p} is now {got[p]}'s: they were waiting and your work on it is pushed. Claim it again if you "
+            f"need more." if got[p] else f"released {p}: your work on it is pushed and others were waiting."
+            for p in ready]
+
+
 def notice_lines(cwd, shell):
     repo = Repo(cwd)
     if not repo.active() or not repo.name:
@@ -1138,6 +1181,8 @@ def run_hook(tool, event, payload, reply=None):
                 break
     elif event in ("post", "prompt"):
         context = notice_lines(ev.cwd, ev.kind == "shell")
+        if event == "post" and ev.kind == "shell" and PUSHED.search(ev.command or ""):
+            context = hand_over_after_push(ev.cwd) + context
     elif event == "session":
         context = session_lines(ev.cwd)
     elif event == "end" and not ev.subagent:  # a subagent finishing isn't the session ending

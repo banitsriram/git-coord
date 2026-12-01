@@ -700,6 +700,31 @@ def shell_writes_checked_before_they_run(t):
     assert r.returncode == 2 and "held by beta" in r.stderr, (r.stdout, r.stderr)
 
 
+@test
+def handover_after_push_when_waited_for(t):
+    """After the holder pushes, a file someone is waiting for passes to them, once the work on it is committed
+    and pushed. Nobody waiting, nothing committed since claiming, or uncommitted changes: the holder keeps it."""
+    a, b = setup(t, "alpha", "beta")
+    pushed = lambda: hook("tool-hook", a, tool_name="Bash", tool_input={"command": "git push -q"})
+    holder = lambda rel: [n for n, x in Repo(b).load().agents.items() for c in x.claims if c.path == rel]
+    assert cli(a, "claim", "app.py", "solo.py", "wip.py")[0] == 0
+    Repo(b).fetch()
+    assert cli(b, "claim", "app.py")[0] == 0 and cli(b, "claim", "wip.py")[0] == 0, "beta waits for each"
+    Repo(a).fetch()
+    pushed()
+    assert holder("app.py") == ["alpha"], "nothing committed since claiming: a fresh claim isn't handed over"
+    commit(a, "app.py", "v = 2\n", "alpha: app")
+    commit(a, "solo.py", "s = 1\n", "alpha: solo")
+    commit(a, "wip.py", "w = 1\n", "alpha: wip")
+    write(a, "wip.py", "w = 2  # still editing\n")
+    code, out = pushed()
+    Repo(b).fetch()
+    assert holder("app.py") == ["beta"] and "app.py" in out and "beta" in out, out
+    assert holder("solo.py") == ["alpha"], "nobody waits for it: it stays"
+    assert holder("wip.py") == ["alpha"], "uncommitted changes: it stays until they're pushed"
+    assert holder("app.py") == ["beta"] and edit(b, "app.py")[0] == 2, "beta must merge alpha's work first"
+
+
 def run_tool_hook(clone, tool, event, payload):
     r = subprocess.run([sys.executable, COORD, "hook", tool, event], input=json.dumps(payload), capture_output=True,
                        text=True, env=ENV, timeout=60)

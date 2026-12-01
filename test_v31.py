@@ -679,6 +679,19 @@ def launcher_skips_python_when_unused(t):
     r = launcher(b, "session-hook", {"cwd": b}, dict(env, GEMINI_SESSION_ID="s1", GEMINI_PROJECT_DIR=b))
     out = r.stdout.strip()  # Gemini takes JSON only on stdout: notices as additionalContext, or nothing
     assert r.returncode == 0 and (not out or "hookSpecificOutput" in json.loads(out)), (r.stdout, r.stderr)
+    # Copilot and Gemini run a plugin's hooks from the plugin's folder: the launcher starts in their project.
+    r = launcher(HERE, "shell-hook", {"cwd": b, "tool_name": "Bash", "tool_input": {"command": "echo x > held.txt"}},
+                 dict(env, COPILOT_PROJECT_DIR=b, COPILOT_HOOK_DIR=os.path.join(HERE, "hooks")))
+    assert r.returncode == 0 and json.loads(r.stdout)["permissionDecision"] == "deny", (r.stdout, r.stderr)
+    if os.name != "nt":  # nothing new since the last tool call: no Python at all; a shell command always runs
+        read = {"cwd": b, "tool_name": "Read", "tool_input": {"file_path": os.path.join(b, "x")}}
+        launcher(b, "tool-hook", read, env)
+        launcher(b, "tool-hook", read, env)  # the first may still deliver notices; this one records the quiet
+        os.remove(marker)
+        r = launcher(b, "tool-hook", read, env)
+        assert r.returncode == 0 and not os.path.exists(marker), "quiet repeat: Python skipped"
+        launcher(b, "tool-hook", {"cwd": b, "tool_name": "Bash", "tool_input": {"command": "ls"}}, env)
+        assert os.path.exists(marker), "a shell command is always checked"
 
 
 

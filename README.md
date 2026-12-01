@@ -9,7 +9,7 @@ Claude, GPT, Gemini or a local model · Claude Code, Codex, Cursor, Copilot and 
 
 [![Tests](https://github.com/banitsriram/git-coord/actions/workflows/test.yml/badge.svg)](https://github.com/banitsriram/git-coord/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Version](https://img.shields.io/badge/version-3.1.4-brightgreen)
+![Version](https://img.shields.io/badge/version-3.1.5-brightgreen)
 ![Platforms](https://img.shields.io/badge/macOS%20·%20Linux%20·%20Windows-tested-informational)
 
 <img src="assets/demo.svg" alt="Two AI agents in different tools want the same file. git-coord gives it to one, puts the other in line with a heads-up, and hands it over with the finished work." width="100%">
@@ -142,8 +142,10 @@ right away. Any commit touching files the agent doesn't hold is refused by a git
 
 <details><summary><b>Will it slow my agents down?</b></summary>
 
-No. Hooks read a local copy and never wait on the network. The only exception is claiming a file on its first
-edit. In repos without git-coord, they exit before doing anything.
+Barely. Measured on a laptop: most tool calls add about 30 ms, an edit about 0.2 s, and a shell
+command's side-effect check about 0.2 s. Hooks read a local copy and never wait on the network, except the first
+edit of a file, which claims it with one push (about 1 s to GitHub). In repos without git-coord, hooks exit in
+about 15 ms without starting Python.
 </details>
 
 <details><summary><b>My repo is public, a fork, or has protected branches.</b></summary>

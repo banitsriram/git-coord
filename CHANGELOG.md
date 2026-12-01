@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.1.5 (2026-12-01)
+
+- **Faster after each tool call.** When nothing has changed since the last check (same coord branch, under a minute
+  ago) and the call wasn't a shell command, the hook skips Python: about 30 ms instead of about 180 ms, on the
+  calls agents make most.
+- **Fix: Copilot and Gemini run a plugin's hooks from the plugin's folder.** The launcher now starts in the project
+  they report, so notices and the shell check run there too.
+- **The README states measured costs.**
+
 ## 3.1.4 (2026-12-01)
 
 - **Files hand over on their own after a push.** When you push, each file someone else is waiting for passes to

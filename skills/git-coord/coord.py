@@ -1088,6 +1088,22 @@ def cmd_session_end(args):
     return 0 if run(repo, me, "session ended", change) else 1
 
 
+def mark_quiet(cwd):
+    """Nothing to tell after this tool call: note the coord branch it was checked against, so the launcher can
+    skip Python on the next calls until the branch moves or a minute passes (hooks/run-hook.cmd)."""
+    repo = Repo(cwd)
+    if not repo.active():
+        return
+    sha = git_at(repo.root, "for-each-ref", "--count=1", "--format=%(objectname)", "refs/remotes/*/coord",
+                 "refs/heads/coord")
+    if sha:
+        try:
+            with open(repo.gitpath("coord-quiet"), "w", encoding="utf-8") as f:
+                f.write(f"{sha.strip()} {int(time.time())}\n")
+        except OSError:
+            pass
+
+
 PUSHED = re.compile(r"\bgit\b[^;&|\n]*\bpush\b")
 
 
@@ -1183,6 +1199,8 @@ def run_hook(tool, event, payload, reply=None):
         context = notice_lines(ev.cwd, ev.kind == "shell")
         if event == "post" and ev.kind == "shell" and PUSHED.search(ev.command or ""):
             context = hand_over_after_push(ev.cwd) + context
+        if not context and ev.kind != "shell":
+            mark_quiet(ev.cwd)
     elif event == "session":
         context = session_lines(ev.cwd)
     elif event == "end" and not ev.subagent:  # a subagent finishing isn't the session ending

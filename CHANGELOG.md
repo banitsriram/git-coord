@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.1.6 (2026-12-02)
+
+- **A simpler skill.** SKILL.md is about half as long: what happens on its own, the four commands an agent needs,
+  what to do when something is refused, and a few rules. The rest is one line at the end.
+- **A blocked commit says how to recover:** `git restore --staged <those files>` and commit the rest (the changes
+  stay in the files). Skipping the guard is described as the user's call only.
+
 ## 3.1.5 (2026-12-01)
 
 - **Faster after each tool call.** When nothing has changed since the last check (same coord branch, under a minute

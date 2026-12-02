@@ -579,6 +579,19 @@ def guard_plain(t):
 
 
 @test
+def guard_says_how_to_recover(t):
+    """A blocked commit ends with the one thing to do: take those files out of the commit (changes stay on disk)
+    and commit the rest; --no-verify only as the user's call."""
+    a, b = setup(t, "alpha", "beta")
+    assert cli(b, "claim", "theirs.txt")[0] == 0 and cli(a, "claim", "mine.txt")[0] == 0
+    Repo(a).fetch()
+    write(a, "mine.txt", "ok\n")
+    code, out = try_commit(a, "theirs.txt")
+    assert code != 0 and "held by beta" in out and "git restore --staged theirs.txt" in out, out
+    assert out.rstrip().endswith("only if the user says so."), out
+
+
+@test
 def guard_appends_to_foreign(t):
     _, clone = new_remote(t, "r")
     a = clone("alpha")

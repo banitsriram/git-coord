@@ -1006,11 +1006,13 @@ def pre_commit():
         return 0
     s = repo.load()
     staged = [p for p in (repo.git("diff", "--cached", "--name-only", "--no-renames", "-z") or "").split("\0") if p]
-    errs = [m for m in (check(repo, s, repo.name, p, staged_lines(repo, p), repo.git("show", f":{p}"))
-                        for p in staged) if m]
-    if errs:
-        print("git-coord: commit blocked:\n  " + "\n  ".join(errs)
-              + "\nOnly if the user says so: git commit --no-verify", file=sys.stderr)
+    found = [(p, check(repo, s, repo.name, p, staged_lines(repo, p), repo.git("show", f":{p}"))) for p in staged]
+    blocked = [(p, m) for p, m in found if m]
+    if blocked:
+        names = " ".join(f'"{p}"' if " " in p else p for p, _ in blocked)
+        print("git-coord: commit blocked:\n  " + "\n  ".join(m for _, m in blocked)
+              + f"\nTo commit the rest now: git restore --staged {names} (your changes stay in the files), then "
+              "commit again.\nSkip the guard (git commit --no-verify) only if the user says so.", file=sys.stderr)
         return 1
     return 0
 

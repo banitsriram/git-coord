@@ -26,6 +26,17 @@ class Pace(unittest.TestCase):
         self.assertIn("about 30 min left", text)  # 20 min estimate x 2.0, 10 min in
         self.assertIn("alpha usually takes 2.0x their estimate", text)
 
+    def test_deadlock_names_what_to_yield(self):
+        s = State()
+        s.agents["alpha"] = Agent("alpha", status="working", claims=[Claim("a.txt", fmt_until(NOW + 600))],
+                                  waiting=[Request(1, ["b.txt"], 30)])
+        s.agents["beta"] = Agent("beta", status="working", claims=[Claim("b.txt", fmt_until(NOW + 600)),
+                                                                     Claim("c.txt", fmt_until(NOW + 600))],
+                                 waiting=[Request(2, ["a.txt"], 30)])
+        s.activity = {"alpha": NOW, "beta": NOW}
+        text = next(x for _, x in notices(s, "beta", NOW) if x.startswith("deadlock"))
+        self.assertTrue(text.endswith("coord.py yield b.txt"), "only what alpha needs, not c.txt too: " + text)
+
     def test_overrun_notice_once_per_extension(self):
         s = State()
         s.agents["alpha"] = Agent("alpha", status="working", claims=[Claim("a.txt", fmt_until(NOW - 1200))])

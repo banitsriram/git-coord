@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.1.7 (2026-12-02)
+
+From a dogfood run: three real agents (Claude, Codex, Claude) sharing one repo and a queue of eight tasks.
+
+- **`git coord wait`.** A blocked agent with nothing else to do waits instead of stopping: it returns as soon as the
+  file it's in line for is handed over, or a task that wasn't ready becomes ready, and says to run it again after
+  90 seconds.
+  `next`, refusals and AGENTS.md now point there instead of "set blocked and tell the user".
+- **An agent that ends its session gives its task back** when nothing of it is in progress, and leaves every
+  line, so the others can take the task and nothing is handed to an agent that's gone.
+- **Tasks held by gone agents are free again.** A task whose agent is paused with nothing held, or has been quiet
+  for hours, is offered to others (its session crashed, or an older version ended it).
+- **Installed hooks update themselves.** After `git -C ~/.git-coord pull`, the next session start brings the hooks
+  that install wrote into each tool's settings up to date (3.1.3's shell-edit check hadn't reached older installs).
+  Hooks from anywhere else are left alone.
+- **A deadlock notice names exactly what to yield**, not just `yield` (which gave up everything).
+- **The example estimate is 15m, not 40m.** Agents copied it as is.
+
 ## 3.1.6 (2026-12-02)
 
 - **A simpler skill.** SKILL.md is about half as long: what happens on its own, the four commands an agent needs,

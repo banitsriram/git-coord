@@ -2,7 +2,7 @@
 import hashlib
 import re
 
-from .line import (available, deadlocks, holders, line_for, overruns, pace, ready_tasks, stale,
+from .line import (available, deadlocks, holders, line_for, overruns, pace, ready_tasks, stale, working_on,
                    yield_requests)
 from .model import overlaps, until_epoch
 
@@ -22,11 +22,11 @@ def minutes_left(until, now):
     return max(0, round((until_epoch(until) - now) / 60)) if until else 0
 
 
-def ready_line(state, me):
+def ready_line(state, me, now):
     mine = state.agents[me].task if me in state.agents else ""
-    ready = [t for t in ready_tasks(state) if t.id != mine][:3]
+    ready = [t for t in ready_tasks(state, now) if t.id != mine][:3]
     if not ready:
-        return "Nothing else is ready: set blocked and tell the user."
+        return "Nothing else is ready: run git-coord's wait command (coord.py wait), which returns as soon as it's yours."
     return "Meanwhile take other work. Ready: " + ", ".join(f'{t.id} "{t.title}" ({t.priority})' for t in ready)
 
 
@@ -48,12 +48,12 @@ def heads_up(state, me, req, now):
             first_holder = first_holder or h
     line = line_for(state, req.paths[0])
     pos = next((i + 1 for i, (n, r) in enumerate(line) if n == me and r.seq == req.seq), len(line))
-    ahead = [n for n, _ in line[:pos - 1] if n != me]
+    ahead = list(dict.fromkeys(n for n, _ in line[:pos - 1] if n != me))  # each name once
     if not out:
         out.append(f"Waiting: {', '.join(req.paths)} is next for {', '.join(ahead)}, who joined the line first.")
     who = f"{first_holder} releases it" if first_holder else "the agents ahead of you are done with it"
     out.append(f"You are {ordinal(pos)} in line; it becomes yours automatically when {who}.")
-    out.append(ready_line(state, me))
+    out.append(ready_line(state, me, now))
     return "\n".join(out)
 
 
@@ -109,8 +109,10 @@ def notices(state, me, now):
     for cycle, victim in deadlocks(state):
         if me in cycle:
             others = ", ".join(n for n in cycle if n != me)
+            needed = sorted({c.path for n in cycle if n != me for r in state.agents[n].waiting
+                             for h, c in holders(state, r.paths, n) if h == me})
             text = (f"deadlock with {others}: you each wait for what the other holds. You have the least important "
-                    f"request, so yield what they need: coord.py yield" if victim == me else
+                    f"request, so yield what they need: coord.py yield {' '.join(needed)}" if victim == me else
                     f"deadlock with {others}: {victim} has been asked to yield.")
             out.append((_key("d", *sorted(cycle)), text))
     return out
@@ -175,8 +177,8 @@ def status_text(repo, state, now, work_log, missing=()):
     if lines:
         out.append("The line:")
         out += lines
-    ready = ready_tasks(state)
-    taken = sum(1 for a in state.agents.values() if a.task)
+    ready = ready_tasks(state, now)
+    taken = sum(1 for n in state.agents if working_on(state, n, now))
     done = sum(1 for t in state.tasks.values() if t.status == "done")
     out.append(f"Ready tasks: {len(ready)} ready, {taken} in progress, {done} done")
     out += [f'  {t.id}: "{t.title}" ({t.priority})' for t in ready[:10]]

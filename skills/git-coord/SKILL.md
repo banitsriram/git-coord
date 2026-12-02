@@ -23,7 +23,7 @@ where that isn't set up (on Windows `python` or `py -3`).
 ## The four commands you need
 
 1. **`next`** (or `status`): what to do now, who's doing what, and what's waiting for you.
-2. **`claim <path>... --for 40m`**: when a task needs several files, claim them all up front with an honest
+2. **`claim <path>... --for 15m`**: when a task needs several files, claim them all up front with an honest
    estimate, so you don't stop halfway. A folder, a file, a glob, or one function: `src/app.ts#login`.
 3. **Commit with your name as the prefix** (`alpha: add login validation`) **and push.**
 4. **`done <commit>`** when the task is finished: it hands everything you hold to whoever is next.
@@ -33,7 +33,8 @@ where that isn't set up (on Windows `python` or `py -3`).
 Every refusal ends with the exact next step. In short:
 
 - **Held by someone else:** don't edit it and don't work around it. Do other ready work; it becomes yours on its
-  own. Nothing else to do? `set blocked --note "<why>"` and tell the user.
+  own. Nothing else to do? `wait`: it returns as soon as it's yours or a task is ready. Run it again if it times
+  out, rather than stopping.
 - **Not claimed yet:** `claim <path> --for <estimate>`, then retry.
 - **Their finished work isn't in your branch yet:** run the `git fetch && git merge ...` it names, then retry.
 - **Commit blocked:** `git restore --staged <those files>` and commit the rest. Your changes stay in the files.

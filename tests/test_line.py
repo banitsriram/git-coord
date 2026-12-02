@@ -115,7 +115,12 @@ class Line(unittest.TestCase):
                  Task("a-3", "taken"), Task("a-4", "normal"), Task("a-5", "high", priority="high"),
                  Task("a-6", "unblocked", blocked_by=["a-1"])]
         s = state(agent("beta", task="a-3"), tasks=tasks)
-        self.assertEqual([t.id for t in ready_tasks(s)], ["a-5", "a-4", "a-6"])
+        s.activity["beta"] = NOW - 60
+        self.assertEqual([t.id for t in ready_tasks(s, NOW)], ["a-5", "a-4", "a-6"])
+        s.agents["beta"].status = "paused"
+        self.assertIn("a-3", [t.id for t in ready_tasks(s, NOW)], "paused with nothing held: nobody works on it")
+        s.agents["beta"].status, s.activity["beta"] = "working", NOW - 3 * 3600
+        self.assertIn("a-3", [t.id for t in ready_tasks(s, NOW)], "quiet for hours: probably crashed")
 
 
 if __name__ == "__main__":

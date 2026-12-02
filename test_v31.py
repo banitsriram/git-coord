@@ -413,6 +413,73 @@ def session_end_releases_clean_keeps_dirty(t):
 
 
 @test
+def session_end_returns_task_and_leaves_line(t):
+    """An agent that quits with nothing in progress gives its task back and leaves every line, so the others can
+    take the task and nothing is handed to an agent that's gone. With work in progress it keeps the task."""
+    a, b, c = setup(t, "alpha", "beta", "gamma")
+    assert cli(a, "task", "add", "Docs")[0] == 0 and cli(a, "task", "add", "Fix")[0] == 0
+    assert cli(c, "claim", "x.txt")[0] == 0
+    assert cli(b, "take", "alpha-1")[0] == 0 and cli(b, "claim", "x.txt")[0] == 0, "beta waits for x.txt"
+    assert cli(a, "take", "alpha-2")[0] == 0
+    write(a, "y.txt", "unsaved\n")
+    assert cli(a, "claim", "y.txt")[0] == 0
+    assert cli(b, "session-end", b)[0] == 0 and cli(a, "session-end", a)[0] == 0
+    beta, alpha = agent_file(c, "beta"), agent_file(c, "alpha")
+    assert "task: alpha-1" not in beta and "- x.txt" not in beta.split("waiting:")[1], beta
+    assert "task: alpha-2" in alpha, "alpha still has unsaved work on its task"
+    code, out = cli(c, "next")
+    assert "take" in out and "No task is ready" not in out, out
+    assert cli(c, "release", "x.txt")[0] == 0
+    assert "- x.txt |" not in agent_file(c, "beta"), "nothing handed to beta, who is gone"
+
+
+@test
+def task_of_gone_agent_is_free(t):
+    """A task whose agent is paused with nothing held (its session ended under an older version, or the agent just
+    stopped) or has gone quiet too long is ready for others again: nobody is working on it."""
+    a, b, c = setup(t, "alpha", "beta", "gamma")
+    assert cli(a, "task", "add", "Docs")[0] == 0
+    assert cli(c, "take", "alpha-1")[0] == 0 and cli(c, "set", "paused")[0] == 0
+    code, out = cli(b, "next")
+    assert "take" in out and "Nothing is ready" not in out, out
+    code, out = cli(b, "take")
+    assert code == 0 and "alpha-1" in out, out
+    assert "task: alpha-1" not in agent_file(b, "gamma") and "task: alpha-1" in agent_file(b, "beta")
+    assert cli(a, "claim", "x.txt")[0] == 0 and cli(a, "set", "paused")[0] == 0
+    assert cli(c, "take", "alpha-1")[0] != 0, "beta has it, and beta is working"
+
+
+@test
+def wait_until_handed_over(t):
+    """A blocked agent with nothing else to do waits instead of quitting: `wait` returns as soon as the file it's in
+    line for is handed over (or other work is ready), and says to run it again when time runs out."""
+    a, b = setup(t, "alpha", "beta")
+    assert cli(a, "claim", "x.txt")[0] == 0
+    assert cli(b, "claim", "x.txt")[0] == 0, "beta waits for x.txt"
+    code, out = cli(b, "next")
+    assert "coord.py\" wait" in out, out
+    code, out = cli(b, "wait", "--seconds", "6")
+    assert code == 0 and "Still waiting for x.txt" in out and "wait" in out, out
+    p = subprocess.Popen([sys.executable, COORD, "wait", "--seconds", "60"], cwd=b, env=ENV, text=True,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    time.sleep(2)
+    start = time.time()
+    assert cli(a, "release", "x.txt")[0] == 0
+    out = p.communicate(timeout=60)[0]
+    assert time.time() - start < 15 and "Yours now: x.txt" in out, out
+    assert cli(a, "task", "add", "Docs")[0] == 0 and cli(a, "claim", "y.txt")[0] == 0 and cli(b, "claim", "y.txt")[0] == 0
+    code, out = cli(b, "wait", "--seconds", "6")
+    assert "Still waiting for y.txt" in out, "the agent judged the ready task can't be done yet: keep waiting, " + out
+    p = subprocess.Popen([sys.executable, COORD, "wait", "--seconds", "60"], cwd=b, env=ENV, text=True,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    time.sleep(2)
+    start = time.time()
+    assert cli(a, "task", "add", "Tests")[0] == 0
+    out = p.communicate(timeout=60)[0]
+    assert time.time() - start < 15 and "take" in out, "a task that's newly ready ends the wait, " + out
+
+
+@test
 def session_end_hook_runs_in_background(t):
     a, = setup(t, "alpha")
     assert cli(a, "claim", "a.txt")[0] == 0
@@ -777,6 +844,36 @@ def other_tools_hooks_block_held_files(t):
     free = "*** Begin Patch\n*** Add File: docs/a.md\n+hi\n*** End Patch\n"
     assert run_tool_hook(a, "codex", "pre", {"cwd": a, "tool_name": "apply_patch",
                                             "tool_input": {"command": free}}) == (0, "", ""), "free: claimed for it"
+
+
+@test
+def session_start_refreshes_installed_hooks(t):
+    """An update (git pull) can add hooks, and nothing else rewrites the copies installed in each tool's settings:
+    session start brings the ones this copy installed up to date, quietly, and leaves anyone else's alone."""
+    a, = setup(t, "alpha")
+    home = os.path.join(t, "home")
+    for d in (".codex", ".gemini"):
+        os.makedirs(os.path.join(home, d))
+    env = dict(ENV, HOME=home, USERPROFILE=home, CLAUDE_CONFIG_DIR=os.path.join(home, ".claude"))
+    env.pop("CODEX_HOME", None)
+    assert sh(t, sys.executable, COORD, "install", "--tool", "codex", env=env, check=False).returncode == 0
+    codex = os.path.join(home, ".codex", "hooks.json")
+    with open(codex) as f:
+        data = json.load(f)
+    data["hooks"]["PreToolUse"] = [e for e in data["hooks"]["PreToolUse"] if "pre-shell" not in json.dumps(e)]
+    with open(codex, "w") as f:
+        json.dump(data, f)  # as a 3.1.2 install left it
+    other = {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "command": "sh /elsewhere/run-hook.cmd "
+                                                    "hook gemini session"}]}]}}
+    with open(os.path.join(home, ".gemini", "settings.json"), "w") as f:
+        json.dump(other, f)
+    r = subprocess.run([sys.executable, COORD, "hook", "codex", "session"], input=json.dumps({"cwd": a}),
+                       capture_output=True, text=True, env=env, cwd=a, timeout=60)
+    assert r.returncode == 0 and "installed" not in r.stdout + r.stderr, r.stdout + r.stderr
+    with open(codex) as f:
+        assert "pre-shell" in f.read(), "the shell-write hook is back"
+    with open(os.path.join(home, ".gemini", "settings.json")) as f:
+        assert json.load(f) == other, "another copy's hooks are left alone"
 
 
 @test

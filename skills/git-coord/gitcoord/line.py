@@ -135,8 +135,17 @@ def _natural(task_id):
     return [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", task_id)]
 
 
-def ready_tasks(state):
-    taken = {a.task for a in state.agents.values() if a.task}
+def working_on(state, name, now):
+    """The task this agent is actually working on: none if it's paused with nothing held (its session ended, or an
+    older version's did) or has gone quiet too long. Such a task is free for others."""
+    a = state.agents.get(name)
+    if not a or not a.task or (a.status == "paused" and not a.claims) or stale(state, name, now):
+        return ""
+    return a.task
+
+
+def ready_tasks(state, now):
+    taken = {working_on(state, n, now) for n in state.agents} - {""}
     done = {t.id for t in state.tasks.values() if t.status == "done"}
     ready = [t for t in state.tasks.values()
              if t.status != "done" and t.id not in taken and all(b in done for b in t.blocked_by)]

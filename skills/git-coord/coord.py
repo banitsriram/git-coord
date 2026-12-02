@@ -5,17 +5,19 @@ Shared state lives on a `coord` branch and changes only through these commands, 
 atomic commit, so two agents can never hold the same file. Run inside any clone or worktree, on any branch.
 
   init <name> [--takeover]    name this worktree's agent, install the commit guard, join
-  claim <path>... [--for 40m] [--task <id>]   all or nothing; if anything is held you join the line
+  claim <path>... [--for 15m] [--task <id>]   all or nothing; if anything is held you join the line
   release [<path>...]         none = everything; the line is served at once
   release --from <name>       free a dead agent's claims (only when the user says so)
   yield [<path>...]           release and rejoin at the front of the line (when asked to yield)
-  take [<id>] [--claim <path>...] [--for 40m]   no id = the most important ready task
+  take [<id>] [--claim <path>...] [--for 15m]   no id = the most important ready task
   done [<commit>]             finish your task: mark it done, log it, release its claims
   task add "<title>" [--priority high|normal|low] [--blocked-by <id>...] [--body <text>]
   task priority <id> <high|normal|low>        only when the user says so
   set <working|blocked|paused|idle> [--note <text>]   idle also releases everything and leaves the line
   msg "<text>" | msg --clear [<n>]
   status                      everyone, the line, ready tasks, notices for you, others' recent work
+  next                        the single most useful thing to do now
+  wait [--seconds 90]         nothing else to do: wait until what you're in line for is yours, or a task is ready
   migrate                     move a v2 repo's .coord/ folder onto the coord branch
   doctor                      check this machine and clone, and say exactly what to fix
   install                     add the hooks to this device's Claude settings (non-plugin installs)
@@ -25,6 +27,8 @@ Hooks (Claude Code and git call these): edit-hook, session-hook, prompt-hook, to
 Outside repos whose remote has a coord branch, every hook does nothing.
 """
 import argparse
+import contextlib
+import io
 import json
 import os
 import re
@@ -34,7 +38,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gitcoord.line import (claim_for, front_seq, holders, line_for, next_seq, ready_tasks, stale,  # noqa: E402
+from gitcoord.line import (claim_for, front_seq, holders, line_for, next_seq, ready_tasks, stale, working_on,  # noqa: E402
                            touches)
 from gitcoord.model import (MAX_DONE, MAX_MESSAGES, MAX_MSG, NAME_RE, PRIORITY, Agent, Claim, Landed, Use,  # noqa: E402
                             Request, Task, covers, fmt_until, fold, norm_claim, overlaps, parse_duration,
@@ -398,13 +402,16 @@ def cmd_take(args):
             if not t:
                 raise Refuse(f"no task {args.id}")
         else:
-            ready = ready_tasks(s)
+            ready = ready_tasks(s, now)
             if not ready:
                 raise Refuse("no task is ready: ask the user what to do next")
             t = ready[0]
-        owner = [n for n, x in s.agents.items() if n != me and x.task == t.id]
+        owner = [n for n in s.agents if n != me and working_on(s, n, now) == t.id]
         if owner:
             raise Refuse(f"{owner[0]} has it: pick another task")
+        for x in s.agents.values():
+            if x.task == t.id:
+                x.task = ""  # its agent is gone: the task moves to me
         if t.status == "done":
             raise Refuse(f"{t.id} is already done")
         a.task, a.status = t.id, "working"
@@ -597,9 +604,10 @@ AGENTS_START, AGENTS_END = "<!-- git-coord:start -->", "<!-- git-coord:end -->"
 AGENTS_BLOCK = f"""{AGENTS_START}
 ## Working alongside other agents (git-coord)
 Several AI agents work in this repo at once; git-coord keeps them from editing the same thing.
-- Claim what your task needs before editing, with an honest estimate: `git coord claim <path>... --for 40m`.
+- Claim what your task needs before editing, with an honest estimate: `git coord claim <path>... --for 15m`.
   Tools with git-coord's hooks also claim a free file on its first edit.
 - If something is held, you join a fair line and get it automatically: do other work meanwhile, never edit around it.
+  Nothing else to do? `git coord wait` returns as soon as it's yours; run it again rather than stopping.
 - Commit with your agent name as the prefix (`alpha: fix login`), push, then `git coord done <commit>`.
 - Not sure what to do next: `git coord next`. Everyone's work: `git coord status`.
 - No `git coord` in this clone? It isn't set up here yet: ask the user to run git-coord's `init <name>`.
@@ -633,7 +641,7 @@ def cmd_agents_md(_args):
 PROTOCOL = (f"This repo uses git-coord, so agents never edit the same thing at once. Edit as usual: editing a file "
             f"nobody holds claims it for you. A file someone else holds is refused with who has it and for how long, "
             f"and you're put in line: it becomes yours automatically, so do other work meanwhile. When you can, claim "
-            f"everything a task needs up front with an honest estimate: {CMD} claim <path>... --for 40m. Commit with "
+            f"everything a task needs up front with an honest estimate: {CMD} claim <path>... --for 15m. Commit with "
             f"your agent name as the prefix, push, then: {CMD} done <commit>. Not sure what to do next: {CMD} next")
 
 
@@ -781,18 +789,18 @@ def cmd_next(_args):
         if msg:
             print(msg)
             return 0
-    ready = [t for t in ready_tasks(s) if t.id != a.task]
+    ready = [t for t in ready_tasks(s, now) if t.id != a.task]
     if a.waiting:
         paths = ", ".join(p for r in a.waiting for p in r.paths)
         print(f"You're in line for {paths}; it becomes yours automatically. Meanwhile: "
-              + (f"{CMD} take {ready[0].id}" if ready else f"nothing else is ready, so {CMD} set blocked --note "
-                 "\"<why>\" and tell the user."))
+              + (f"{CMD} take {ready[0].id}" if ready else f"nothing else is ready, so wait for it: {CMD} wait"))
     elif not a.task:
         print(f"Take the most important ready task: {CMD} take" if ready else
+              f"Nothing is ready yet (other agents have the open tasks): {CMD} wait" if open_tasks(s) else
               "No task is ready: ask the user what to do next, or add one with "
               f"{CMD} task add \"<title>\".")
     elif not a.claims:
-        print(f"Claim everything {a.task} needs, with an honest estimate: {CMD} claim <path>... --for 40m")
+        print(f"Claim everything {a.task} needs, with an honest estimate: {CMD} claim <path>... --for 15m")
     else:
         print(f"Carry on with {a.task}, editing only what you hold; when it's finished, commit, push and run "
               f"{CMD} done <commit>")
@@ -1068,8 +1076,51 @@ def shell_drift(repo, s, me):
     return out
 
 
+def open_tasks(s):
+    return [t for t in s.tasks.values() if t.status != "done"]
+
+
+def cmd_wait(args):
+    """Wait, instead of stopping, until something changes for this agent: a file it's in line for is handed over, a
+    task that wasn't ready becomes ready, or it's asked to yield. Then print the next step, like `next`. Tasks that
+    were already ready don't end the wait: whoever runs it has judged they can't be done yet (they often need the
+    same file). It gives up after --seconds, to fit a tool call's time limit: run it again to keep waiting."""
+    repo = Repo(os.getcwd())
+    if not (repo.root and repo.name):
+        return cmd_next(args)
+    me = repo.name
+
+    def look():
+        repo.fetch()
+        s = repo.load()
+        a = s.agents.get(me)
+        if not a:
+            return None
+        urgent = any(text.startswith(("yield requested", "deadlock")) for _, text in notices(s, me, time.time()))
+        ready = {t.id for t in ready_tasks(s, time.time()) if t.id != a.task}
+        worth = bool(a.waiting) or (not a.task and not ready and bool(open_tasks(s)))
+        return {p for r in a.waiting for p in r.paths}, ready, urgent, worth
+    first = look()
+    if not first or first[2] or not first[3]:
+        return cmd_next(args)  # nothing to wait for: in no line, and a task is ready or there's nothing left
+    waiting, ready, end = first[0], first[1], time.time() + args.seconds
+    while time.time() < end:
+        time.sleep(min(5, max(0, end - time.time())))
+        now = look()
+        if not now:
+            break
+        if now[0] < waiting or now[1] - ready or now[2]:
+            if waiting - now[0]:
+                print("Yours now: " + ", ".join(sorted(waiting - now[0])))
+            return cmd_next(args)
+    print(f"Still waiting for {', '.join(sorted(waiting)) or 'a ready task'} after {args.seconds}s. Keep waiting: "
+          f"{CMD} wait")
+    return 0
+
+
 def cmd_session_end(args):
-    """Release every claim whose work is committed and pushed (waiters get it), keep the rest, and pause."""
+    """Release every claim whose work is committed and pushed (waiters get it), keep the rest, leave every line, give
+    the task back if nothing is in progress, and pause."""
     repo = Repo(args.root)
     me = repo.name
     if not (repo.active() and me):
@@ -1086,6 +1137,9 @@ def cmd_session_end(args):
             except Refuse:
                 continue  # uncommitted or unpushed: keep it, so nobody starts from the old version
             a.claims.remove(c)
+        a.waiting = []  # nothing gets handed to an agent that's gone
+        if not a.claims:
+            a.task = ""  # nothing in progress: the task goes back to the queue
         a.status, a.note = "paused", "session ended " + time.strftime("%H:%MZ", time.gmtime(now))
     return 0 if run(repo, me, "session ended", change) else 1
 
@@ -1204,6 +1258,7 @@ def run_hook(tool, event, payload, reply=None):
         if not context and ev.kind != "shell":
             mark_quiet(ev.cwd)
     elif event == "session":
+        refresh_installs()
         context = session_lines(ev.cwd)
     elif event == "end" and not ev.subagent:  # a subagent finishing isn't the session ending
         repo = Repo(ev.cwd)
@@ -1506,6 +1561,22 @@ def install_tool(tool, add=True):
     return 0
 
 
+def refresh_installs():
+    """An update (git pull) can add hooks, and nothing else rewrites the copies install wrote into each tool's
+    settings: bring the ones this copy installed up to date, quietly. Anyone else's (another copy, a plugin) stay."""
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            mine = (SELF_SH, LAUNCHER.replace(os.sep, "/"))  # paths, as JSON escapes the quotes around them
+            if any(m in (read_text(settings_path()) or "") for m in mine):
+                install()
+            for tool, (_, path) in tool_paths().items():
+                text = read_text(path) or ""
+                if tool not in PLUGIN_JS and f"hook {tool} " in text and any(m in text for m in mine):
+                    install_tool(tool)
+    except (OSError, ValueError):
+        pass  # never stop a session from starting
+
+
 def global_alias(quiet=False):
     """Make `git coord <command>` work in every repo on this machine. Leaves someone else's coord alias alone."""
     cur = git_at(home(), "config", "--global", "alias.coord") or ""
@@ -1563,8 +1634,8 @@ def cmd_install(args):
     return code
 
 
-EXAMPLES = {"claim": "claim src/auth/ src/types.ts --for 40m", "release": "release src/auth/",
-            "take": "take alpha-3 --claim src/auth/ --for 40m", "done": "done 1a2b3c4", "init": "init alpha",
+EXAMPLES = {"claim": "claim src/auth/ src/types.ts --for 15m", "release": "release src/auth/",
+            "take": "take alpha-3 --claim src/auth/ --for 15m", "done": "done 1a2b3c4", "init": "init alpha",
             "task": 'task add "Fix the login form" --priority high', "msg": 'msg "alpha-3 @beta: renamed User.name"',
             "set": 'set blocked --note "waiting on the API"', "uses": "uses src/api.ts", "yield": "yield src/auth/"}
 
@@ -1591,11 +1662,13 @@ def parser():
     s = sub.add_parser("status")
     s.add_argument("--watch", nargs="?", type=int, const=5, default=None, metavar="SECONDS")
     sub.add_parser("next")
+    s = sub.add_parser("wait")
+    s.add_argument("--seconds", type=int, default=90, help="give up after this long (default 90)")
     sub.add_parser("migrate")
     sub.add_parser("doctor")
     s = sub.add_parser("claim")
     s.add_argument("paths", nargs="+")
-    s.add_argument("--for", dest="minutes", type=parse_duration, default=30, metavar="40m")
+    s.add_argument("--for", dest="minutes", type=parse_duration, default=30, metavar="15m")
     s.add_argument("--task", default="")
     s.add_argument("--fresh", action="store_true", help="don't wait for others' finished work (user's call)")
     s = sub.add_parser("uses")
@@ -1609,7 +1682,7 @@ def parser():
     s = sub.add_parser("take")
     s.add_argument("id", nargs="?", default="")
     s.add_argument("--claim", nargs="+", default=[])
-    s.add_argument("--for", dest="minutes", type=parse_duration, default=30, metavar="40m")
+    s.add_argument("--for", dest="minutes", type=parse_duration, default=30, metavar="15m")
     s = sub.add_parser("done")
     s.add_argument("commit", nargs="?", default="")
     s = sub.add_parser("task")
@@ -1675,7 +1748,7 @@ def main(argv):
         return e.code if isinstance(e.code, int) else 0
     commands = {"init": cmd_init, "claim": cmd_claim, "release": cmd_release, "yield": cmd_yield, "uses": cmd_uses,
                 "take": cmd_take, "done": cmd_done, "task": cmd_task, "set": cmd_set, "msg": cmd_msg,
-                "status": cmd_status, "next": cmd_next, "migrate": cmd_migrate, "agents-md": cmd_agents_md,
+                "status": cmd_status, "next": cmd_next, "wait": cmd_wait, "migrate": cmd_migrate, "agents-md": cmd_agents_md,
                 "doctor": cmd_doctor}
     if args.cmd in commands:
         return commands[args.cmd](args)

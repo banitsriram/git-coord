@@ -434,6 +434,19 @@ def session_end_returns_task_and_leaves_line(t):
 
 
 @test
+def done_without_task_hands_over(t):
+    """Most people never use the task queue: `done` after commit and push still hands over what they hold."""
+    a, b = setup(t, "alpha", "beta")
+    assert cli(a, "done")[0] != 0, "nothing held, no task: nothing to finish"
+    assert cli(a, "claim", "x.txt")[0] == 0
+    assert cli(b, "claim", "x.txt")[0] == 0, "beta waits"
+    commit(a, "x.txt", "x = 1\n", "alpha: x")
+    code, out = cli(a, "done", "HEAD")
+    assert code == 0 and "x.txt handed to beta" in out, out
+    assert "- x.txt |" in agent_file(a, "beta"), "beta holds it now"
+
+
+@test
 def task_of_gone_agent_is_free(t):
     """A task whose agent is paused with nothing held (its session ended under an older version, or the agent just
     stopped) or has gone quiet too long is ready for others again: nobody is working on it."""

@@ -435,9 +435,9 @@ def cmd_done(args):
 
     def change(s):
         a = me_in(s, me)
-        if not a.task:
-            raise Refuse("you have no task: nothing to finish")
-        t = a.task
+        t = a.task  # none: finish the claims made outside any task (most people never use the queue)
+        if not t and not any(not c.task for c in a.claims):
+            raise Refuse("nothing to finish: you have no task and hold nothing")
         if t in s.tasks:
             s.tasks[t].status = "done"
         now = time.time()
@@ -449,7 +449,7 @@ def cmd_done(args):
             est, actual = timed[0].est, round((now - min(c.since for c in timed)) / 60)
             a.timings = (a.timings + [f"{est} {actual}"])[-5:]
             took = f" {est}m→{actual}m"
-        a.done = (a.done + [(f"{t} ({args.commit})" if args.commit else t) + took])[-MAX_DONE:]
+        a.done = (a.done + [(f"{t or 'work'} ({args.commit})" if args.commit else t or "work") + took])[-MAX_DONE:]
         a.uses = []
         a.claims = [c for c in a.claims if c.task not in (t, "")]
         a.waiting = [r for r in a.waiting if r.task not in (t, "")]
@@ -910,9 +910,10 @@ def cmd_doctor(_args):
             if fetched else f"no coord branch here yet: {CMD} init <name>")
     else:
         fetched = repo.fetch()
+        reached = fetched or run_killable([*GIT, "ls-remote", "--exit-code", repo.remote, "HEAD"], repo.root, 20)[0] == 0
         say(fetched, f"coord branch on {repo.remote}" if fetched else
-            f"no coord branch on {repo.remote}, or it can't be reached: check your network and login, or run "
-            f"{CMD} init <name> to create it")
+            f"git-coord isn't set up in this repo yet: {CMD} init <name> starts it" if reached else
+            f"{repo.remote} can't be reached: check your network and login")
     if fetched and not repo.local:
         code, err = run_killable([*GIT, "push", "--dry-run", "-q", repo.remote, f"{repo.ref}:refs/heads/coord"],
                                  repo.root, 20)
@@ -992,7 +993,8 @@ def claim_on_edit(repo, s, me, rel, lines, text, msg):
     if any("#" in c.path and same_file(c.path, rel, repo.icase) for x in s.agents.values() for c in x.claims):
         return msg  # parts of this file are claimed: the agent decides what to claim
     if any(touches(r.paths, [rel]) for r in a.waiting):
-        return msg + " You're already in line for it."
+        return (msg.split(" To get it next:")[0] + " You're already in line: it becomes yours automatically. "
+                f"Meanwhile do other work, or wait for it: {CMD} wait")
     now = time.time()
     try:
         state, _ = repo.transact(me, f"claim {rel} (on first edit)",

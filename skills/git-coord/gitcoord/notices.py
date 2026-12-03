@@ -15,7 +15,7 @@ def describe(state, task_id):
     t = state.tasks.get(task_id)
     if t:
         return f'{t.id} "{t.title}"', t.priority
-    return (task_id or "untracked work"), "normal"
+    return (task_id or "work outside any task"), "normal"
 
 
 def minutes_left(until, now):

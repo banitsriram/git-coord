@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.1.8 (2026-12-03)
+
+From a first-install test: the README's steps in an empty home folder, then two Claude agents told only "set up
+git-coord here" and a task each.
+
+- **`done` works without the task queue.** After commit and push it hands over what you hold. Before, it said "you
+  have no task" and kept the files, so whoever waited was stuck (both agents hit this).
+- **`doctor` on a new repo** says git-coord isn't set up yet and how to start it, instead of blaming the network.
+- **Clearer refusals:** someone already in line is told so (not to claim again), and work without a task reads
+  "work outside any task".
+
 ## 3.1.7 (2026-12-02)
 
 From a dogfood run: three real agents (Claude, Codex, Claude) sharing one repo and a queue of eight tasks.

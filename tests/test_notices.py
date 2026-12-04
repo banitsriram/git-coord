@@ -23,8 +23,18 @@ class Pace(unittest.TestCase):
         s.agents["beta"] = Agent("beta", status="working", waiting=[Request(1, ["a.txt"], 30)])
         s.activity = {"alpha": NOW, "beta": NOW}
         text = heads_up(s, "beta", s.agents["beta"].waiting[0], NOW)
-        self.assertIn("about 30 min left", text)  # 20 min estimate x 2.0, 10 min in
-        self.assertIn("alpha usually takes 2.0x their estimate", text)
+        self.assertIn("alpha has had it 10 min", text)  # facts, not the estimate
+        self.assertIn("alpha's tasks usually take about 50 min", text)  # median of 40 and 60
+        self.assertNotIn("min left", text)
+
+    def test_heads_up_one_task_is_enough(self):
+        s = State()
+        s.agents["alpha"] = Agent("alpha", status="working", timings=["15 2"],
+                                  claims=[Claim("a.txt", fmt_until(NOW + 900), est=15, since=NOW - 60)])
+        s.agents["beta"] = Agent("beta", status="working", waiting=[Request(1, ["a.txt"], 30)])
+        s.activity = {"alpha": NOW, "beta": NOW}
+        text = heads_up(s, "beta", s.agents["beta"].waiting[0], NOW)
+        self.assertIn("alpha has had it 1 min; alpha's tasks usually take about 2 min", text)
 
     def test_deadlock_names_what_to_yield(self):
         s = State()

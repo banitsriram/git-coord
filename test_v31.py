@@ -346,6 +346,38 @@ def edit_payload(clone, old, tool="Edit", **extra):
 
 
 @test
+def edit_claims_just_the_function(t):
+    """An edit inside a function claims just that function, so two agents can work in one file at once. Every
+    function an agent edits is claimed, and a whole-file write still needs the whole file."""
+    a, b = setup(t, "alpha", "beta")
+    assert cli(a, "claim", "app.py")[0] == 0
+    commit(a, "app.py", APP, "alpha: app")
+    sh(a, "git", "push", "-q", "origin", "HEAD:main")
+    assert cli(a, "release", "app.py")[0] == 0
+    sh(b, "git", "pull", "-q")
+    assert edit_payload(a, "    return u")[0] == 0, "alpha edits login"
+    claims = agent_file(a, "alpha").split("claims:")[1].split("waiting:")[0]
+    assert "- app.py#login |" in claims and "- app.py |" not in claims, claims
+    assert "est 10" in claims, "a claim made by an edit is short: it never takes the file away when it ends"
+    Repo(b).fetch()
+    code, out = edit_payload(b, "    return None")
+    assert code == 0, "beta edits logout in the same file at the same time: " + out
+    assert "- app.py#logout |" in agent_file(b, "beta")
+    code, out = edit_payload(b, "    return u")
+    assert code == 2 and "alpha" in out, "login is alpha's: " + out
+    Repo(a).fetch()
+    code, out = edit_payload(a, "    return None")
+    assert code == 2 and "beta" in out, "logout is beta's: " + out
+    code, out = hook("edit-hook", a, tool_name="Write", tool_input={"file_path": os.path.join(a, "app.py"),
+                                                                     "content": APP})
+    assert code == 2 and "beta" in out, "a whole-file write needs the whole file: " + out
+    write(a, "app.py", APP.replace("    return u\n", "    return u.strip()\n\n\ndef signup(u):\n    return u\n"))
+    sh(a, "git", "add", "app.py")
+    r = sh(a, "git", "commit", "-qm", "alpha: login, and a new signup", check=False)
+    assert r.returncode == 0, "a new function next to mine is mine to add: " + r.stdout + r.stderr
+
+
+@test
 def symbol_edit_inside_and_outside(t):
     a, b = symbol_setup(t)
     assert edit_payload(a, "    return u")[0] == 0, "inside my function"

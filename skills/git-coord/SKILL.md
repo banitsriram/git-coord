@@ -11,8 +11,9 @@ where that isn't set up (on Windows `python` or `py -3`).
 
 ## What happens on its own
 
-- **Editing a file nobody holds claims it for you** (30 min), whether you use your edit tool or the shell
-  (`sed -i`, `>`, `tee`, `rm`...).
+- **Editing something nobody holds claims it for you**: just the function when your edit is inside one, else the
+  file, whether you use your edit tool or the shell (`sed -i`, `>`, `tee`, `rm`...). So others can work on the
+  other functions of the same file. A claim is never taken from you when its time runs out.
 - **Editing a file someone else holds is refused**, with who has it, for what and for how long. You're put in
   line, and it becomes yours automatically when they're done.
 - **Pushing hands a file someone is waiting for to them**, once your work on it is pushed. Claim it again if you
@@ -23,8 +24,9 @@ where that isn't set up (on Windows `python` or `py -3`).
 ## The four commands you need
 
 1. **`next`** (or `status`): what to do now, who's doing what, and what's waiting for you.
-2. **`claim <path>... --for 15m`**: when a task needs several files, claim them all up front with an honest
-   estimate, so you don't stop halfway. A folder, a file, a glob, or one function: `src/app.ts#login`.
+2. **`claim <path>... --for 5m`**: when a task needs several files, claim them all up front, so you don't stop
+   halfway. Estimate the time your edits take (usually minutes, not the whole task). Claim only what you'll
+   change: a folder, a file, a glob, or one function (`src/app.ts#login`), so others can work beside you.
 3. **Commit with your name as the prefix** (`alpha: add login validation`) **and push.**
 4. **`done <commit>`** when the task is finished: it hands everything you hold to whoever is next.
 

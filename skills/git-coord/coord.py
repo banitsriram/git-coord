@@ -5,11 +5,11 @@ Shared state lives on a `coord` branch and changes only through these commands, 
 atomic commit, so two agents can never hold the same file. Run inside any clone or worktree, on any branch.
 
   init <name> [--takeover]    name this worktree's agent, install the commit guard, join
-  claim <path>... [--for 15m] [--task <id>]   all or nothing; if anything is held you join the line
+  claim <path>... [--for 5m] [--task <id>]   all or nothing; if anything is held you join the line
   release [<path>...]         none = everything; the line is served at once
   release --from <name>       free a dead agent's claims (only when the user says so)
   yield [<path>...]           release and rejoin at the front of the line (when asked to yield)
-  take [<id>] [--claim <path>...] [--for 15m]   no id = the most important ready task
+  take [<id>] [--claim <path>...] [--for 5m]   no id = the most important ready task
   done [<commit>]             finish your task: mark it done, log it, release its claims
   task add "<title>" [--priority high|normal|low] [--blocked-by <id>...] [--body <text>]
   task priority <id> <high|normal|low>        only when the user says so
@@ -43,7 +43,7 @@ from gitcoord.line import (claim_for, front_seq, holders, line_for, next_seq, re
 from gitcoord.model import (MAX_DONE, MAX_MESSAGES, MAX_MSG, NAME_RE, PRIORITY, Agent, Claim, Landed, Use,  # noqa: E402
                             Request, Task, covers, fmt_until, fold, norm_claim, overlaps, parse_duration,
                             split_claim, until_epoch)
-from gitcoord.notices import (claim_keys, describe, heads_up, mark_seen, minutes_left, notices,  # noqa: E402
+from gitcoord.notices import (claim_keys, describe, heads_up, mark_seen, notices, time_left,  # noqa: E402
                               status_text, unseen)
 from gitcoord.adapters import shell_targets, TOOLS, parse, respond  # noqa: E402
 from gitcoord.symbols import chain, changed_lines, symbols  # noqa: E402
@@ -604,8 +604,9 @@ AGENTS_START, AGENTS_END = "<!-- git-coord:start -->", "<!-- git-coord:end -->"
 AGENTS_BLOCK = f"""{AGENTS_START}
 ## Working alongside other agents (git-coord)
 Several AI agents work in this repo at once; git-coord keeps them from editing the same thing.
-- Claim what your task needs before editing, with an honest estimate: `git coord claim <path>... --for 15m`.
-  Tools with git-coord's hooks also claim a free file on its first edit.
+- Claim what your task needs before editing, with the time your edits take: `git coord claim <path>... --for 5m`.
+  Tools with git-coord's hooks also claim on the first edit: just the function when the edit is inside one.
+  Claim only what you'll change (`src/app.ts#login` is one function), so others can work beside you.
 - If something is held, you join a fair line and get it automatically: do other work meanwhile, never edit around it.
   Nothing else to do? `git coord wait` returns as soon as it's yours; run it again rather than stopping.
 - Commit with your agent name as the prefix (`alpha: fix login`), push, then `git coord done <commit>`.
@@ -641,7 +642,7 @@ def cmd_agents_md(_args):
 PROTOCOL = (f"This repo uses git-coord, so agents never edit the same thing at once. Edit as usual: editing a file "
             f"nobody holds claims it for you. A file someone else holds is refused with who has it and for how long, "
             f"and you're put in line: it becomes yours automatically, so do other work meanwhile. When you can, claim "
-            f"everything a task needs up front with an honest estimate: {CMD} claim <path>... --for 15m. Commit with "
+            f"everything a task needs up front with the time your edits take: {CMD} claim <path>... --for 5m. Commit with "
             f"your agent name as the prefix, push, then: {CMD} done <commit>. Not sure what to do next: {CMD} next")
 
 
@@ -657,7 +658,7 @@ def need_merge(repo, claims, rel):
 def held_by(s, n, c, rel):
     what, imp = describe(s, c.task or s.agents[n].task)
     part = f"{split_claim(c.path)[1]} in {rel}" if split_claim(c.path)[1] else rel
-    return (f"{part} is held by {n} for {what} ({imp}, about {minutes_left(c.until, time.time())} min left). "
+    return (f"{part} is held by {n} for {what} ({imp}, {time_left(s, n, c, time.time())}). "
             f"Don't edit it. To get it next: {CMD} claim {c.path} --for <time> (you join the line, get a "
             f"heads-up, and it becomes yours when {n} releases it). Meanwhile do other work.")
 
@@ -685,17 +686,27 @@ def check(repo, s, me, rel, lines=None, text=None):
     if my_parts:
         if not others:
             return None
+        if (lines is None or text is None) and not others:
+            return None
         if lines is None or text is None:
             names = ", ".join(f"{split_claim(c.path)[1]} ({n})" for n, c in others)
             return (f"{rel}: others hold parts of this file ({names}), and this change can't be placed in yours. "
                     f"Edit one function at a time with a unique old_string, or claim the whole file: "
                     f"{CMD} claim {rel}")
-        syms = symbols(text, rel)
+        syms, base = symbols(text, rel), None
+        held = {split_claim(c.path)[1] for c in my_parts}
         for ln in lines:
             inside = chain(syms, ln)
             for n, c in others:
                 if split_claim(c.path)[1] in inside:
                     return held_by(s, n, c, rel)
+            if inside and not held & set(inside):  # holding one function doesn't grant the others...
+                if base is None:
+                    base = symbols(repo.git("show", f"HEAD:{rel}") or "", rel)
+                if inside[-1] not in base:
+                    continue  # ...but a function that's new in this change is mine to add
+                return (f"{rel}#{inside[-1]} isn't claimed. Claim it first: {CMD} claim {rel}#{inside[-1]} "
+                        "--for <estimate>, then retry.")
         return None
     return f"{rel} isn't claimed. Claim it first: {CMD} claim {rel} --for <estimate>, then retry."
 
@@ -800,7 +811,7 @@ def cmd_next(_args):
               "No task is ready: ask the user what to do next, or add one with "
               f"{CMD} task add \"<title>\".")
     elif not a.claims:
-        print(f"Claim everything {a.task} needs, with an honest estimate: {CMD} claim <path>... --for 15m")
+        print(f"Claim everything {a.task} needs, with the time your edits take: {CMD} claim <path>... --for 5m")
     else:
         print(f"Carry on with {a.task}, editing only what you hold; when it's finished, commit, push and run "
               f"{CMD} done <commit>")
@@ -984,29 +995,47 @@ def edit_verdict(path, edits):
     return claim_on_edit(repo, s, repo.name, rel, lines, text, msg) if msg else None
 
 
+def edit_targets(rel, lines, text):
+    """What an edit needs: the innermost function each changed line is in, or the whole file when a line is outside
+    every function or the lines aren't known (a whole-file write)."""
+    if not lines or text is None:
+        return [rel]
+    syms, names = symbols(text, rel), []
+    for ln in lines:
+        inside = chain(syms, ln)
+        if not inside:
+            return [rel]
+        names.append(inside[-1])
+    return [f"{rel}#{n}" for n in dict.fromkeys(names)]
+
+
 def claim_on_edit(repo, s, me, rel, lines, text, msg):
     """An edit of something I don't hold: claim it if it's free, or join the line for it. Hooks run outside
     agents' sandboxes, so this works for agents that can't or won't run git-coord's commands themselves."""
     a = s.agents.get(me)
     if not a or any(covers(c.path, rel, repo.icase) for c in a.claims):
         return msg  # not joined, or mine but missing others' finished work: nothing to claim
-    if any("#" in c.path and same_file(c.path, rel, repo.icase) for x in s.agents.values() for c in x.claims):
-        return msg  # parts of this file are claimed: the agent decides what to claim
-    if any(touches(r.paths, [rel]) for r in a.waiting):
+    if "isn't in your branch yet" in msg:
+        return msg  # mine, but others' finished work must be merged first
+    targets = edit_targets(rel, lines, text)
+    if targets == [rel] and any("#" in c.path and same_file(c.path, rel, repo.icase)
+                                for x in s.agents.values() for c in x.claims):
+        return msg  # parts of this file are claimed and this change isn't inside one function: the agent decides
+    if any(touches(r.paths, targets) for r in a.waiting):
         return (msg.split(" To get it next:")[0] + " You're already in line: it becomes yours automatically. "
                 f"Meanwhile do other work, or wait for it: {CMD} wait")
     now = time.time()
     try:
-        state, _ = repo.transact(me, f"claim {rel} (on first edit)",
-                                 lambda st: ask(st, me, [rel], 30, me_in(st, me).task, now,
+        state, _ = repo.transact(me, f"claim {' '.join(targets)} (on first edit)",
+                                 lambda st: ask(st, me, targets, 10, me_in(st, me).task, now,
                                                 lambda c: present(repo, c.after, c.path, c.has)),
                                  now, tries=2, timeout=8, budget=0)  # a hook: never stall the tool
     except (Busy, PushError, TooNew, Refuse, OSError) as e:
         return f"{msg} (git-coord couldn't claim it for you: {e})"
     after = check(repo, state, me, rel, lines, text)
     if after is None:
-        return None  # mine now, for 30 min: the next notice says so
-    req = next((r for r in state.agents[me].waiting if rel in r.paths), None)
+        return None  # mine now, for 10 min (it isn't taken away when that ends): the next notice says so
+    req = next((r for r in state.agents[me].waiting if set(targets) & set(r.paths)), None)
     return f"{rel} isn't yours yet, so don't edit it.\n" + heads_up(state, me, req, now) if req else after
 
 
@@ -1636,8 +1665,8 @@ def cmd_install(args):
     return code
 
 
-EXAMPLES = {"claim": "claim src/auth/ src/types.ts --for 15m", "release": "release src/auth/",
-            "take": "take alpha-3 --claim src/auth/ --for 15m", "done": "done 1a2b3c4", "init": "init alpha",
+EXAMPLES = {"claim": "claim src/auth/ src/types.ts --for 5m", "release": "release src/auth/",
+            "take": "take alpha-3 --claim src/auth/ --for 5m", "done": "done 1a2b3c4", "init": "init alpha",
             "task": 'task add "Fix the login form" --priority high', "msg": 'msg "alpha-3 @beta: renamed User.name"',
             "set": 'set blocked --note "waiting on the API"', "uses": "uses src/api.ts", "yield": "yield src/auth/"}
 
@@ -1670,7 +1699,7 @@ def parser():
     sub.add_parser("doctor")
     s = sub.add_parser("claim")
     s.add_argument("paths", nargs="+")
-    s.add_argument("--for", dest="minutes", type=parse_duration, default=30, metavar="15m")
+    s.add_argument("--for", dest="minutes", type=parse_duration, default=15, metavar="5m")
     s.add_argument("--task", default="")
     s.add_argument("--fresh", action="store_true", help="don't wait for others' finished work (user's call)")
     s = sub.add_parser("uses")
@@ -1684,7 +1713,7 @@ def parser():
     s = sub.add_parser("take")
     s.add_argument("id", nargs="?", default="")
     s.add_argument("--claim", nargs="+", default=[])
-    s.add_argument("--for", dest="minutes", type=parse_duration, default=30, metavar="15m")
+    s.add_argument("--for", dest="minutes", type=parse_duration, default=15, metavar="5m")
     s = sub.add_parser("done")
     s.add_argument("commit", nargs="?", default="")
     s = sub.add_parser("task")

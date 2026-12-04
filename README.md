@@ -9,7 +9,7 @@ Claude, GPT, Gemini or a local model · Claude Code, Codex, Cursor, Copilot and 
 
 [![Tests](https://github.com/banitsriram/git-coord/actions/workflows/test.yml/badge.svg)](https://github.com/banitsriram/git-coord/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-![Version](https://img.shields.io/badge/version-3.1.8-brightgreen)
+![Version](https://img.shields.io/badge/version-3.1.9-brightgreen)
 ![Platforms](https://img.shields.io/badge/macOS%20·%20Linux%20·%20Windows-tested-informational)
 
 <img src="assets/demo.svg" alt="Two AI agents in different tools want the same file. git-coord gives it to one, puts the other in line with a heads-up, and hands it over with the finished work." width="100%">
@@ -176,7 +176,7 @@ git coord status [--watch]               who's doing what, the line, ready tasks
 git coord next                           the one thing to do now
 git coord wait                           nothing else to do: wait until it's yours or a task is ready
 git coord init <name> | init --auto      join (each clone or worktree is one agent)
-git coord claim <path>... [--for 15m]    a file, folder, glob or file#function
+git coord claim <path>... [--for 5m]    a file, folder, glob or file#function
 git coord uses <path>...                 be told when code you depend on changes
 git coord release [<path>...]            let go (handed to whoever is next)
 git coord yield [<path>...]              give way to more important work, get it back after

@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.1.9 (2026-12-04)
+
+- **Agents work side by side in one file.** An edit inside a function claims just that function, so others can
+  change the other functions at the same time. An edit outside every function, or a whole-file write, still claims
+  the file. Each function you edit is claimed (holding one no longer grants the rest); new functions you add are
+  yours. In a dogfood run, six tasks in one shared file took 83 seconds, two agents in it at once.
+- **Waiting agents see facts, not estimates:** "alpha has had it 1 min; alpha's tasks usually take about 2 min",
+  after a single finished task, instead of "about 14 min left".
+- **Shorter claims.** A claim made by an edit lasts 10 minutes (it was 30), and `claim` defaults to 15. A claim is
+  never taken away when its time runs out; this only keeps the numbers honest.
+- The skill and AGENTS.md say to estimate the time your edits take and to claim only what you'll change.
+
 ## 3.1.8 (2026-12-03)
 
 From a first-install test: the README's steps in an empty home folder, then two Claude agents told only "set up

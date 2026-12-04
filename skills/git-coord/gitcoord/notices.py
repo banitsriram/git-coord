@@ -2,7 +2,7 @@
 import hashlib
 import re
 
-from .line import (available, deadlocks, holders, line_for, overruns, pace, ready_tasks, stale, working_on,
+from .line import (available, deadlocks, holders, line_for, overruns, ready_tasks, stale, working_on,
                    yield_requests)
 from .model import overlaps, until_epoch
 
@@ -31,12 +31,18 @@ def ready_line(state, me, now):
 
 
 def time_left(state, holder, claim, now):
-    """'about N min left', corrected by how the holder's estimates usually turn out."""
-    p = pace(state.agents[holder]) if holder in state.agents else None
-    if not p or not claim.est or not claim.since:
+    """How long the holder has had it and how long its tasks usually take: facts, not its estimate, which agents
+    often set far too long. Without a claim time, the time until the claim runs out."""
+    if not claim.since:
         return f"about {minutes_left(claim.until, now)} min left"
-    left = max(0, round(claim.est * p - (now - claim.since) / 60))
-    return f"about {left} min left; {holder} usually takes {p:.1f}x their estimate"
+    text = f"{holder} has had it {max(0, round((now - claim.since) / 60))} min"
+    actual = sorted(int(x.split()[1]) for x in (state.agents[holder].timings if holder in state.agents else [])
+                    if len(x.split()) == 2 and x.split()[1].isdigit())
+    if actual:
+        mid = len(actual) // 2
+        usual = actual[mid] if len(actual) % 2 else (actual[mid - 1] + actual[mid]) / 2
+        text += f"; {holder}'s tasks usually take about {max(1, round(usual))} min"
+    return text
 
 
 def heads_up(state, me, req, now):
